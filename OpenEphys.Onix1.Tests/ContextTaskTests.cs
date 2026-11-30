@@ -1,4 +1,5 @@
 ﻿using System;
+using System.IO;
 using System.Linq;
 using System.Reactive.Disposables;
 using System.Reactive.Linq;
@@ -122,6 +123,84 @@ namespace OpenEphys.Onix1.Tests
             Assert.True(disposed.Wait(TimeSpan.FromSeconds(5)), "Disposing the context from the error handler did not return.");
             Assert.False(applied.HasObservers, "A subscription made before the failure was not disposed.");
             Assert.False(property.HasObservers, "The subscription that failed was not disposed.");
+        }
+
+        // A configuration that fails to dispose while a failed configuration action is undone, such as a
+        // shutdown write that the hardware rejects, does not replace the error that failed the action.
+        [Fact]
+        public void PropertyFailure_DisposalFails_ReportsPropertyError()
+        {
+            var context = new GenericContextTask(TestDriver.Name, TestDriver.Index);
+            var property = new BehaviorSubject<int>(0);
+            var applied = new BehaviorSubject<int>(0);
+
+            using var errorReported = new ManualResetEventSlim();
+            using var disposed = new ManualResetEventSlim();
+            Exception reported = null;
+
+            // NB: The shutdown is last, as in the operators, so that the subscriptions are disposed before it throws
+            Observable.Never<GenericContextTask>().StartWith(context)
+                .ConfigureDirectDevice((_, observer) => new CompositeDisposable(
+                    applied.SubscribeSafe(observer, _ => { }),
+                    property.SubscribeSafe(observer, _ => throw new InvalidOperationException()),
+                    Disposable.Create(() => throw new IOException())))
+                .Subscribe(_ => { }, ex =>
+                {
+                    reported = ex;
+                    errorReported.Set();
+                    context.Dispose();
+                    disposed.Set();
+                });
+
+            // NB: Not on a thread pool thread, for the same reason as ConfigurationFailure_ObserverDisposesContext_DoesNotDeadlock
+            new Thread(() =>
+            {
+                try { context.StartAsync((int)context.MaxReadFrameSize, (int)context.MaxWriteFrameSize); }
+                catch (Exception) { }
+            }) { IsBackground = true }.Start();
+            Assert.True(errorReported.Wait(TimeSpan.FromSeconds(5)), "The property error was not reported.");
+            Assert.True(disposed.Wait(TimeSpan.FromSeconds(5)), "Disposing the context from the error handler did not return.");
+            Assert.IsType<InvalidOperationException>(reported);
+            Assert.False(applied.HasObservers, "A subscription made before the failure was not disposed.");
+            Assert.False(property.HasObservers, "The subscription that failed was not disposed.");
+        }
+
+        // A property that fails to apply when it is changed during acquisition is reported to the operator, not
+        // treated as a configuration failure. Its observer may dispose the context in response, as a workflow
+        // does when it is torn down by the error.
+        [Fact]
+        public void LivePropertyFailure_ObserverDisposesContext_DisposesConfiguration()
+        {
+            var context = new GenericContextTask(TestDriver.Name, TestDriver.Index);
+            var property = new BehaviorSubject<int>(0);
+
+            using var errorReported = new ManualResetEventSlim();
+            using var disposed = new ManualResetEventSlim();
+            Exception reported = null;
+
+            Observable.Never<GenericContextTask>().StartWith(context)
+                .ConfigureDirectDevice((_, observer) => property.SubscribeSafe(observer, value =>
+                {
+                    if (value != 0) throw new InvalidOperationException();
+                }))
+                .Subscribe(_ => { }, ex =>
+                {
+                    reported = ex;
+                    errorReported.Set();
+                    context.Dispose();
+                    disposed.Set();
+                });
+
+            context.StartAsync((int)context.MaxReadFrameSize, (int)context.MaxWriteFrameSize);
+            Assert.False(errorReported.IsSet, "Applying the initial value of the property failed.");
+
+            // NB: Not on a thread pool thread, since the error handler disposes the context on the thread that
+            // sets the property, for the same reason as ConfigurationFailure_ObserverDisposesContext_DoesNotDeadlock
+            new Thread(() => property.OnNext(1)) { IsBackground = true }.Start();
+            Assert.True(errorReported.Wait(TimeSpan.FromSeconds(5)), "The property error was not reported.");
+            Assert.True(disposed.Wait(TimeSpan.FromSeconds(5)), "Disposing the context from the error handler did not return.");
+            Assert.IsType<InvalidOperationException>(reported);
+            Assert.False(property.HasObservers, "The property subscription was not disposed.");
         }
     }
 }

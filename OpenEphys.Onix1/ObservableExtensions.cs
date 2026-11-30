@@ -56,24 +56,47 @@ namespace OpenEphys.Onix1
             IObserver<TContext> observer,
             Func<TContext, IObserver<TContext>, IDisposable> configure)
         {
+            // NB: An error can come from another thread while the action runs, such as a property set from the
+            // workflow, so checking the flag and storing the error must be atomic with clearing the flag.
+            // Otherwise the error can be stored after the action has returned, and never be reported.
+            var gate = new object();
             var configuring = true;
             Exception error = null;
             var configurationObserver = Observer.Create<TContext>(
                 observer.OnNext,
                 ex =>
                 {
-                    if (configuring) error ??= ex;
-                    else observer.OnError(ex);
+                    lock (gate)
+                    {
+                        if (configuring)
+                        {
+                            error ??= ex;
+                            return;
+                        }
+                    }
+
+                    observer.OnError(ex);
                 },
                 observer.OnCompleted);
 
+            // NB: Only the configuration the action returns can be disposed, and CompositeDisposable stops at the
+            // first member whose disposal throws. So once an action has created its first disposable it must not
+            // throw directly: it registers its device first, and reports every later error through the observer,
+            // e.g. with SubscribeSafe. A member whose disposal can throw, such as a shutdown that writes to the
+            // hardware, must be the last member of its composite.
             IDisposable configuration;
             try { configuration = configure(context, configurationObserver); }
-            finally { configuring = false; }
+            finally
+            {
+                lock (gate) configuring = false;
+            }
 
             if (error != null)
             {
-                configuration.Dispose();
+                // NB: A failure to dispose, such as a shutdown write that is rejected, most likely has the same
+                // cause as the error, which is the one to report
+                try { configuration.Dispose(); }
+                catch (Exception) { }
                 ExceptionDispatchInfo.Capture(error).Throw();
             }
 
