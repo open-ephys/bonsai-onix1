@@ -50,26 +50,31 @@ namespace OpenEphys.Onix1.DataFrameWriter
         /// <inheritdoc/>
         protected override void Dispose(bool disposing)
         {
-            if (!isDisposed)
+            try
             {
-                isDisposed = true;
-
-                if (disposing)
+                if (!isDisposed)
                 {
-                    try
+                    isDisposed = true;
+
+                    if (disposing)
                     {
-                        subject.OnCompleted();
-                    }
-                    finally
-                    {
-                        subscription.Dispose();
-                        subject.Dispose();
-                        builder.Dispose();
+                        try
+                        {
+                            subject.OnCompleted();
+                        }
+                        finally
+                        {
+                            subscription.Dispose();
+                            subject.Dispose();
+                            builder.Dispose();
+                        }
                     }
                 }
             }
-
-            base.Dispose(disposing);
+            finally
+            {
+                base.Dispose(disposing);
+            }
         }
     }
 }
