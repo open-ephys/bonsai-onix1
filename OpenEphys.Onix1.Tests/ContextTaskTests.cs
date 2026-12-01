@@ -5,6 +5,7 @@ using System.Reactive.Disposables;
 using System.Reactive.Linq;
 using System.Reactive.Subjects;
 using System.Threading;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace OpenEphys.Onix1.Tests
@@ -201,6 +202,55 @@ namespace OpenEphys.Onix1.Tests
             Assert.True(disposed.Wait(TimeSpan.FromSeconds(5)), "Disposing the context from the error handler did not return.");
             Assert.IsType<InvalidOperationException>(reported);
             Assert.False(property.HasObservers, "The property subscription was not disposed.");
+        }
+
+        // Disposing a context that is already disposed does nothing.
+        [Fact]
+        public void Dispose_Twice_DoesNotThrow()
+        {
+            var context = new GenericContextTask(TestDriver.Name, TestDriver.Index);
+            context.Dispose();
+            context.Dispose();
+        }
+
+        // Disposing a context during acquisition ends acquisition and closes the hardware before it returns.
+        [Fact]
+        public void Dispose_WhileRunning_ReturnsAfterContextIsClosed()
+        {
+            var context = new GenericContextTask(TestDriver.Name, TestDriver.Index);
+            var address = context.DeviceTable.Keys.First();
+            var run = context.StartAsync((int)context.MaxReadFrameSize, (int)context.MaxWriteFrameSize);
+
+            var dispose = new Thread(context.Dispose) { IsBackground = true };
+            dispose.Start();
+            Assert.True(dispose.Join(TimeSpan.FromSeconds(5)), "Dispose did not return.");
+
+            Assert.True(run.IsCompleted);
+            Assert.Throws<ObjectDisposedException>(() => context.ReadRegister(address, 0));
+        }
+
+        // A disposed context rejects register and data access instead of calling into the closed hardware.
+        [Fact]
+        public void HardwareAccess_AfterDispose_ThrowsObjectDisposedException()
+        {
+            var context = new GenericContextTask(TestDriver.Name, TestDriver.Index);
+            var address = context.DeviceTable.Keys.First();
+            context.Dispose();
+
+            Assert.Throws<ObjectDisposedException>(() => context.ReadRegister(address, 0));
+            Assert.Throws<ObjectDisposedException>(() => context.WriteRegister(address, 0, 1));
+            Assert.Throws<ObjectDisposedException>(() => context.Write(address, 0u));
+        }
+
+        // A disposed context cannot start acquisition.
+        [Fact]
+        public async Task StartAsync_AfterDispose_ThrowsObjectDisposedException()
+        {
+            var context = new GenericContextTask(TestDriver.Name, TestDriver.Index);
+            context.Dispose();
+
+            await Assert.ThrowsAsync<ObjectDisposedException>(
+                () => context.StartAsync((int)context.MaxReadFrameSize, (int)context.MaxWriteFrameSize));
         }
     }
 }
