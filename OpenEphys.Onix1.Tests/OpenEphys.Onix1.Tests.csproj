@@ -29,4 +29,11 @@
     <ProjectReference Include="..\OpenEphys.Onix1\OpenEphys.Onix1.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- NB: Probe geometries for the probe group tests, embedded from the same files the GUI ships with. -->
+    <EmbeddedResource Include="..\OpenEphys.Onix1.Design\Resources\NP1000.json;..\OpenEphys.Onix1.Design\Resources\NP1110.json;..\OpenEphys.Onix1.Design\Resources\NP2003.json;..\OpenEphys.Onix1.Design\Resources\NP2013.json">
+      <LogicalName>OpenEphys.Onix1.Tests.Resources.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
 </Project>

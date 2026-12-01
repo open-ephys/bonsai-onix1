@@ -6,6 +6,36 @@ namespace OpenEphys.Onix1.Tests
 {
     public class NeuropixelsTests
     {
+        [Theory]
+        [InlineData(0, 960, 384, 0)]
+        [InlineData(1, 960, 384, 384)]
+        [InlineData(2, 960, 384, 576)] // NB: The last window is right-aligned: min(2 * 384, 960 - 384) = 576
+        [InlineData(0, 6144, 384, 0)]
+        [InlineData(15, 6144, 384, 5760)]
+        public void BankWindowStart_ReturnsRightAlignedWindowStart(int bankIndex, int totalElectrodes, int bankWidth, int expected)
+        {
+            Assert.Equal(expected, Neuropixels.BankWindowStart(bankIndex, totalElectrodes, bankWidth));
+        }
+
+        [Theory]
+        [InlineData(0, "A")]
+        [InlineData(1, "B")]
+        [InlineData(2, "C")]
+        [InlineData(3, "D")]
+        [InlineData(7, "H")]
+        [InlineData(8, "J")] // I is skipped
+        [InlineData(13, "P")]
+        [InlineData(14, "R")] // Q is skipped
+        [InlineData(15, "T")] // S is skipped
+        [InlineData(19, "Y")] // Last of the 20 letters used (X and Z are also skipped)
+        [InlineData(20, "AA")]
+        [InlineData(25, "AF")]
+        [InlineData(40, "BA")]
+        public void BankDisplayName_ReturnsExpectedLetters(int bankIndex, string expected)
+        {
+            Assert.Equal(expected, Neuropixels.BankDisplayName(bankIndex));
+        }
+
         // NB: a comparator network sorts every input if it sorts every input of zeros and ones, so this covers
         // all inputs of each size.
         [Theory]
