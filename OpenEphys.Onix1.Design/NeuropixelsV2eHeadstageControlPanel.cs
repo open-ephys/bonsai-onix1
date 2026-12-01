@@ -128,6 +128,10 @@ namespace OpenEphys.Onix1.Design
             ImGui.Spacing();
 
             ImGui.Separator();
+            DrawEnabledSection(hardwareBusy);
+            ImGui.Spacing();
+
+            ImGui.Separator();
             if (!isSurveying)
             {
                 DrawSurveySettings();
@@ -239,15 +243,28 @@ namespace OpenEphys.Onix1.Design
                 if (blockedBySurvey) ImGui.EndDisabled();
             }
 
-            // NB: the probes are read once, when a scan or survey starts, so enabling one meanwhile would not
-            // affect the run.
             bool hardwareBusy = isScanning || blockedBySurvey;
             foreach (var target in targets)
             {
-                bool enabled = target.Enabled;
-                if (HeadstageProbeRows.DrawEnableRow(target.Label, target.Dialog.Scan, ref enabled, hardwareBusy,
-                    target.Dialog.ScannedModel, () => { target.Dialog.LoadScannedModel(); selectTab(target.Dialog); }, target.Dialog.MismatchedModel))
-                    target.Enabled = enabled;
+                HeadstageProbeRows.DrawScanResult(target.Label, target.Dialog.Scan, target.Enabled, hardwareBusy,
+                    target.Dialog.ScannedModel, () => { target.Dialog.LoadScannedModel(); selectTab(target.Dialog); }, target.Dialog.MismatchedModel);
+            }
+        }
+
+        // NB: apart from the scan results, since the scan reads every probe whether or not it is enabled.
+        void DrawEnabledSection(bool hardwareBusy)
+        {
+            ImGui.Text("Enabled probes");
+            ImGui.Spacing();
+
+            // NB: the probes are read once, when a scan or survey starts, so enabling one meanwhile would not
+            // affect the run.
+            for (int i = 0; i < targets.Count; i++)
+            {
+                if (i > 0) ImGui.SameLine();
+                bool enabled = targets[i].Enabled;
+                if (HeadstageProbeRows.DrawEnableCheckbox(targets[i].Label, ref enabled, hardwareBusy))
+                    targets[i].Enabled = enabled;
             }
         }
 

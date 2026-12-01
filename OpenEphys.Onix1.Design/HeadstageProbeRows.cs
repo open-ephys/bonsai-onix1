@@ -11,22 +11,21 @@ namespace OpenEphys.Onix1.Design
     {
         /// <summary>
         /// Draws a probe's scan result under a heading with the probe's name and scanned model, in the scan result's
-        /// color, with its enable checkbox. Returns whether the user changed <paramref name="enabled"/>.
+        /// color.
         /// </summary>
         /// <param name="label">The probe's name.</param>
         /// <param name="scan">The probe's scan result.</param>
-        /// <param name="enabled">Whether the probe is enabled.</param>
-        /// <param name="busy">Whether a scan or survey is running, which disables the checkbox.</param>
+        /// <param name="enabled">Whether the probe is enabled, which the button that loads the scanned model needs.</param>
+        /// <param name="busy">Whether a scan or survey is running, which disables the button that loads the scanned
+        /// model.</param>
         /// <param name="scannedModel">The model New offers a layout for that matches the scanned probe, or
         /// <c>null</c> for none, which hides the button that loads it.</param>
         /// <param name="loadScannedModel">Loads the layout for <paramref name="scannedModel"/>.</param>
         /// <param name="mismatchedModel">The model of the loaded channel configuration when it does not match the
         /// scanned probe, or <c>null</c>.</param>
-        internal static bool DrawEnableRow(string label, NeuropixelsV1ScanState scan, ref bool enabled, bool busy,
+        internal static void DrawScanResult(string label, NeuropixelsV1ScanState scan, bool enabled, bool busy,
             string scannedModel, Action loadScannedModel, string mismatchedModel)
         {
-            // NB: a probe the scan did not find is greyed out, so that enabling it looks wrong, though it is still
-            // allowed.
             var status = scan.Status;
             bool detected = status == NeuropixelsV1ScanStatus.Detected;
             var result = status switch
@@ -41,13 +40,6 @@ namespace OpenEphys.Onix1.Design
                 : ImGui.GetColorU32(ImGuiCol.TextDisabled));
             ImGui.TextUnformatted($"{label}: {result}");
             ImGui.PopStyleColor();
-
-            ImGui.BeginDisabled(busy);
-            bool changed = ImGui.Checkbox($"Enabled##{label}", ref enabled);
-            ImGui.EndDisabled();
-            ImGuiWidgets.Tooltip($"Enable {label}. A disabled probe is not configured or recorded by the workflow, " +
-                "is left out of the survey, and its tab is greyed out. This sets the probe's Enable property.",
-                "Not while a scan or survey is running.");
 
             if (detected)
             {
@@ -80,6 +72,24 @@ namespace OpenEphys.Onix1.Design
             }
 
             ImGui.Spacing();
+        }
+
+        /// <summary>
+        /// Draws a probe's enable checkbox, labeled with the probe's name. Returns whether the user changed
+        /// <paramref name="enabled"/>.
+        /// </summary>
+        /// <param name="label">The probe's name.</param>
+        /// <param name="enabled">Whether the probe is enabled.</param>
+        /// <param name="busy">Whether a scan or survey is running, which disables the checkbox.</param>
+        internal static bool DrawEnableCheckbox(string label, ref bool enabled, bool busy)
+        {
+            ImGui.BeginDisabled(busy);
+            bool changed = ImGui.Checkbox($"{label}##enable", ref enabled);
+            ImGui.EndDisabled();
+            ImGuiWidgets.Tooltip($"Enable {label}. A disabled probe is not configured or recorded by the workflow, " +
+                "is left out of the survey, and its tab is greyed out. The scan reads every probe, enabled or not. " +
+                "This sets the probe's Enable property.",
+                "Not while a scan or survey is running.");
             return changed;
         }
 
