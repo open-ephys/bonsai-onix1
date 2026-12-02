@@ -54,6 +54,8 @@ namespace OpenEphys.Onix1
         bool disposed;
         Task readFrames;
         Task distributeFrames;
+        Thread distributionThread;
+        TaskCompletionSource<bool> distributionStopped;
         Task acquisition = Task.CompletedTask;
         CancellationTokenSource collectFramesCancellation;
         event Func<ContextTask, IDisposable> ConfigureAndLatchControllerEvent;
@@ -454,6 +456,7 @@ namespace OpenEphys.Onix1
                         collectFramesCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                         var collectFramesToken = collectFramesCancellation.Token;
                         var frameQueue = new BlockingCollection<oni.Frame>(MaxQueuedFrames);
+                        distributionStopped = new TaskCompletionSource<bool>();
 
                         readFrames = Task.Factory.StartNew(() =>
                         {
@@ -491,6 +494,7 @@ namespace OpenEphys.Onix1
 
                         distributeFrames = Task.Factory.StartNew(() =>
                         {
+                            distributionThread = Thread.CurrentThread;
                             try
                             {
                                 while (!collectFramesToken.IsCancellationRequested)
@@ -514,7 +518,8 @@ namespace OpenEphys.Onix1
                         TaskCreationOptions.LongRunning,
                         TaskScheduler.Default);
 
-                        return acquisition = Task.WhenAll(distributeFrames, readFrames).ContinueWith(task =>
+                        // NB: Frame distribution has stopped when its task completes, or when it disposes this context (see Dispose)
+                        return acquisition = Task.WhenAll(Task.WhenAny(distributeFrames, distributionStopped.Task), readFrames).ContinueWith(task =>
                         {
                             lock (regLock)
                             {
@@ -701,6 +706,14 @@ namespace OpenEphys.Onix1
                     disposeContextContinuation = acquisition.ContinueWith(_ => DisposeContext());
                     collectFramesCancellation?.Cancel();
 
+                    // NB: Disposing from frame distribution, e.g. when an error in a frame observer tears down the
+                    // workflow. That thread cannot complete until this returns, but it delivers no more frames since
+                    // acquisition is cancelled, so acquisition ends when frame reading stops, which the hardware
+                    // heartbeat guarantees.
+                    if (Thread.CurrentThread == distributionThread)
+                    {
+                        distributionStopped.TrySetResult(true);
+                    }
                 }
 
             disposeContextContinuation.GetAwaiter().GetResult();

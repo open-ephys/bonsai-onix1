@@ -58,6 +58,33 @@ namespace OpenEphys.Onix1.Tests
             Assert.True(disposed.Wait(TimeSpan.FromSeconds(5)), "Disposing the context from the error handler did not return.");
         }
 
+        // An error in a frame observer is reported on the frame distribution thread, whose observer may dispose the
+        // context in response, as a workflow does when it is torn down by the error. The hardware is closed when
+        // Dispose returns.
+        [Fact]
+        public void FrameObserverFailure_ObserverDisposesContext_ClosesContext()
+        {
+            var context = new GenericContextTask(TestDriver.Name, TestDriver.Index);
+            var address = context.DeviceTable.Keys.First();
+
+            using var disposed = new ManualResetEventSlim();
+            context.GetDeviceFrames(address)
+                .Select<oni.Frame, int>(_ => throw new InvalidOperationException())
+                .Subscribe(_ => { }, _ =>
+                {
+                    context.Dispose();
+                    disposed.Set();
+                });
+
+            var run = context.StartAsync((int)context.MaxReadFrameSize, (int)context.MaxWriteFrameSize);
+            Assert.True(disposed.Wait(TimeSpan.FromSeconds(5)), "Disposing the context from the error handler did not return.");
+            Assert.True(run.IsCompleted);
+
+            // NB: If the context was not closed, it still holds the host index, and the test driver refuses to open
+            // it again with ONI_ERETRIG
+            new GenericContextTask(TestDriver.Name, TestDriver.Index).Dispose();
+        }
+
         // A configuration action that fails when acquisition starts is reported to the operator that queued it,
         // whose observer may dispose the context in response, as a workflow does when it is torn down by the
         // error.
