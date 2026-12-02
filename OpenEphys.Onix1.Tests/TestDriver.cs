@@ -41,6 +41,20 @@ namespace OpenEphys.Onix1.Tests
     }
 
     /// <summary>
+    /// The device type of every device in the test driver's device table (ONIX_TEST0), for the checks of
+    /// <see cref="ContextHelper.GetDeviceContext(ContextTask, uint, Type)"/>.
+    /// </summary>
+    static class TestDevice
+    {
+        internal const int ID = 10;
+        internal const uint MinimumVersion = 0;
+
+        /// <summary>Whether the device streams frames, applied when acquisition starts. At least one device
+        /// must stay enabled, since the test driver produces each frame from a random enabled device.</summary>
+        internal const uint ENABLE = 0;
+    }
+
+    /// <summary>
     /// Makes the ONI drivers in the test output loadable.
     /// </summary>
     /// <remarks>
