@@ -2,9 +2,11 @@
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reactive;
 using System.Reactive.Disposables;
 using System.Reactive.Linq;
 using System.Reactive.Subjects;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -52,8 +54,6 @@ namespace OpenEphys.Onix1
 
         // NB: Decouple OnNext() from hardware reads
         bool disposed;
-        Task readFrames;
-        Task distributeFrames;
         Thread distributionThread;
         TaskCompletionSource<bool> distributionStopped;
         Task acquisition = Task.CompletedTask;
@@ -62,6 +62,7 @@ namespace OpenEphys.Onix1
         event Func<ContextTask, IDisposable> ConfigureAndLatchLinkEvent;
         event Func<ContextTask, IDisposable> ConfigureAndLatchDeviceEvent;
         event Func<ContextTask, IDisposable> ConfigureDirectDeviceEvent;
+        readonly List<PreAcquisitionDevice> preAcquisitionDevices = new();
         readonly List<(Action<Exception> Report, Exception Error)> configurationErrors = new();
 
         // FrameReceived observable sequence
@@ -271,6 +272,60 @@ namespace OpenEphys.Onix1
             }
         }
 
+        // NB: This is where actions that need a short acquisition before the main one, e.g. to let an ADC
+        // calibrate, should be queued. Pre-acquisition is the first phase of the acquisition run (see
+        // RunAcquisition): it runs after all other stages, once StartAsync has returned, and before controller
+        // synchronization and the frame clock reset. All the queued devices share a single acquisition:
+        // - The device must exist at its address and have the expected type and firmware version. This is
+        //   checked by StartAsync, which fails if it does not
+        // - configure runs, in queuing order, right before pre-acquisition starts. It may access the hardware,
+        //   and so may the disposal of the configuration it returns, which runs right after pre-acquisition
+        //   stops. Use it to enter and leave the device's pre-acquisition mode
+        // - data receives the frames of the device at deviceAddress (for a passthrough device, the address and
+        //   type of the device whose frames carry its data). The sequence it returns must complete within
+        //   timeout, counted from just before acquisition starts, so allow a few ms for the start itself.
+        //   Frames are disposed right after they are delivered, so copy anything needed from them. Its values
+        //   are ignored. It may access the hardware, since no lock is held while pre-acquisition waits for it
+        // - A data sequence that fails, by timing out or with an error, ends pre-acquisition and the run, so the
+        //   main acquisition does not start. Its error is reported through reportError, and the data sequences
+        //   of the other devices are cancelled. So is an error disposing the configuration, which also ends the
+        //   run, since the device may be left in its pre-acquisition mode. A failure of the hardware, such as
+        //   reading frames, is reported to frame observers instead, as during the main acquisition
+        // - Cancelling the run, through the token passed to StartAsync or by disposing this context, ends
+        //   pre-acquisition without waiting for the data sequences, which are cancelled, and reports no error
+        internal void ConfigurePreAcquisition<TResult>(
+            uint deviceAddress,
+            Type deviceType,
+            TimeSpan timeout,
+            Func<IObservable<oni.Frame>, IObservable<TResult>> data,
+            Func<ContextTask, IDisposable> configure,
+            Action<Exception> reportError)
+        {
+            lock (regLock)
+            {
+                AssertConfigurationContext();
+                preAcquisitionDevices.Add(new PreAcquisitionDevice
+                {
+                    DeviceAddress = deviceAddress,
+                    DeviceType = deviceType,
+                    Timeout = timeout,
+                    Data = frames => data(frames).IgnoreElements().Select(_ => Unit.Default),
+                    Configure = configure, // NB: Its errors are collected by RunPreAcquisition
+                    ReportError = reportError
+                });
+            }
+        }
+
+        sealed class PreAcquisitionDevice
+        {
+            public uint DeviceAddress;
+            public Type DeviceType;
+            public TimeSpan Timeout;
+            public Func<IObservable<oni.Frame>, IObservable<Unit>> Data;
+            public Func<ContextTask, IDisposable> Configure;
+            public Action<Exception> ReportError;
+        }
+
         // NB: Errors raised by a configuration action, or by disposing the configuration it returns, are
         // reported by ReportConfigurationErrors once no lock is held, since the operator that queued the action
         // may respond by disposing this context. The action and its disposal always run while holding regLock.
@@ -406,6 +461,11 @@ namespace OpenEphys.Onix1
                             throw new InvalidOperationException("Acquisition already running in the current context.");
                         }
 
+                        // NB: Taken with the other configuration stages, so that they are consumed even if
+                        // configuration fails
+                        var preAcquisition = preAcquisitionDevices.ToArray();
+                        preAcquisitionDevices.Clear();
+
                         // NB: Configure context before starting acquisition or the the settings (e.g. Block read
                         // and write sizes) will not be respected
                         var contextConfiguration = ConfigureContext();
@@ -416,10 +476,18 @@ namespace OpenEphys.Onix1
                             ctx.BlockReadSize = blockReadSize;
                             ctx.BlockWriteSize = blockWriteSize;
 
-                            PerformControllerSynchronization();
+                            // NB: The device table is final once the latching stages have run
+                            using (ValidationScope.Enter(ValidationLevel))
+                            {
+                                ValidatePreAcquisitionDevices(preAcquisition);
+                            }
 
-                            ctx.Start(GetFrameClockResetOnStart());
-
+                            // NB: With pre-acquisition, the run starts the hardware once pre-acquisition ends
+                            if (preAcquisition.Length == 0)
+                            {
+                                PerformControllerSynchronization();
+                                ctx.Start(GetFrameClockResetOnStart());
+                            }
                         }
                         catch (oni.ONIException ex) when (ex.Number == -20)
                         {
@@ -451,110 +519,343 @@ namespace OpenEphys.Onix1
                             throw;
                         }
 
-                        // TODO: If during the creation of of collectFramesCancellation, collectFramesToken, frameQueue, readFrames, or distributeFrames
-                        // an exception is thrown, contextConfiguration will not be disposed. The process will need to be restarted to get out of deadlock
+                        // TODO: If during the creation of of collectFramesCancellation, distributionStopped, or the
+                        // frame tasks an exception is thrown, contextConfiguration will not be disposed. The process
+                        // will need to be restarted to get out of deadlock
                         collectFramesCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                        var collectFramesToken = collectFramesCancellation.Token;
-                        var frameQueue = new BlockingCollection<oni.Frame>(MaxQueuedFrames);
                         distributionStopped = new TaskCompletionSource<bool>();
-
-                        readFrames = Task.Factory.StartNew(() =>
-                        {
-                            try
-                            {
-                                while (!collectFramesToken.IsCancellationRequested)
-                                {
-                                    // NB: This is a blocking call and there is no safe way to terminate it
-                                    // other than ending the process. For this reason, it is the job of the
-                                    // hardware to provide enough data (e.g. through a HeartbeatDevice") for
-                                    // this call to return.
-                                    oni.Frame frame;
-                                    try { frame = ReadFrame(); }
-                                    catch (Exception)
-                                    {
-                                        collectFramesCancellation.Cancel();
-                                        throw;
-                                    }
-                                    frameQueue.Add(frame, collectFramesToken);
-
-                                }
-                            }
-                            catch (OperationCanceledException)
-                            {
-#if DEBUG
-                                // NB: If FrameQueue.Add has not been called, frame has ref count 0 when it exits
-                                // while loop context and will be disposed.
-                                Console.WriteLine("Frame collection task has been cancelled by " + this.GetType());
-#endif
-                            }
-                        },
-                        collectFramesToken,
-                        TaskCreationOptions.LongRunning,
-                        TaskScheduler.Default);
-
-                        distributeFrames = Task.Factory.StartNew(() =>
-                        {
-                            distributionThread = Thread.CurrentThread;
-                            try
-                            {
-                                while (!collectFramesToken.IsCancellationRequested)
-                                {
-                                    if (frameQueue.TryTake(out oni.Frame frame, QueueTimeoutMilliseconds, collectFramesToken))
-                                    {
-                                        frameReceived.OnNext(frame);
-                                        frame.Dispose();
-                                    }
-                                }
-                            }
-                            catch (OperationCanceledException)
-                            {
-#if DEBUG
-                                // NB: If the thread stops no frame has been collected
-                                Console.WriteLine("Frame distribution task has been cancelled by " + this.GetType());
-#endif
-                            }
-                        },
-                        collectFramesToken,
-                        TaskCreationOptions.LongRunning,
-                        TaskScheduler.Default);
-
-                        // NB: Frame distribution has stopped when its task completes, or when it disposes this context (see Dispose)
-                        return acquisition = Task.WhenAll(Task.WhenAny(distributeFrames, distributionStopped.Task), readFrames).ContinueWith(task =>
-                        {
-                            lock (regLock)
-                            {
-                                collectFramesCancellation?.Dispose();
-                                collectFramesCancellation = null;
-
-                                // Clear queue and free memory
-                                while (frameQueue?.Count > 0)
-                                {
-                                    var frame = frameQueue.Take();
-                                    frame.Dispose();
-                                }
-                                frameQueue?.Dispose();
-                                frameQueue = null;
-                                ctx.Stop();
-
-                                contextConfiguration.Dispose();
-                                acquisition = Task.CompletedTask;
-                            }
-
-                            // NB: Reported after acquisition is marked complete and regLock is released, since an
-                            // observer may respond by disposing this context, which waits for both.
-                            ReportConfigurationErrors();
-                            if (readFrames.IsFaulted && readFrames.Exception is AggregateException ex)
-                            {
-                                var error = ex.InnerExceptions.Count == 1 ? ex.InnerExceptions[0] : ex;
-                                frameReceived.OnError(error);
-                            }
-                        });
+                        return acquisition = RunAcquisition(contextConfiguration, preAcquisition, collectFramesCancellation);
                     }
             }
             finally
             {
                 ReportConfigurationErrors();
             }
+        }
+
+        // NB: The acquisition run: pre-acquisition, if any device queued one, then the main acquisition, then a single
+        // teardown however the run ends. Called by StartAsync while holding disposeLock and regLock, once the context is
+        // configured. Without pre-acquisition, StartAsync has already started the hardware, and the frame tasks start
+        // before this returns. With pre-acquisition, everything else runs on a dedicated thread, so that StartAsync
+        // returns right away and the run can be cancelled while pre-acquisition waits for its devices, by the token
+        // passed to StartAsync (e.g. when the workflow stops) or by Dispose, both of which cancel cancellation.
+        //
+        // The returned task completes once the hardware has stopped and the configuration is disposed. It fails with
+        // the error that ended pre-acquisition, if any. Errors are reported as they are for the main acquisition: those
+        // of a device to the operator that queued it, the others to frame observers, after regLock is released.
+        Task RunAcquisition(
+            IDisposable contextConfiguration,
+            PreAcquisitionDevice[] preAcquisition,
+            CancellationTokenSource cancellation)
+        {
+            BlockingCollection<oni.Frame> frameQueue = null;
+            Exception preAcquisitionError = null;
+
+            // NB: Frame distribution has stopped when its task completes, or when it disposes this context (see Dispose)
+            Task StartFrames()
+            {
+                frameQueue = new BlockingCollection<oni.Frame>(MaxQueuedFrames);
+                var (readFrames, distributeFrames) = StartFrameTasks(frameReceived, frameQueue, cancellation);
+                return Task.WhenAll(Task.WhenAny(distributeFrames, distributionStopped.Task), readFrames);
+            }
+
+            var frames = preAcquisition.Length == 0 ? StartFrames() : Task.Factory.StartNew(() =>
+            {
+                using (ValidationScope.Enter(ValidationLevel))
+                {
+                    try { preAcquisitionError = RunPreAcquisition(preAcquisition, cancellation.Token); }
+                    catch (Exception ex)
+                    {
+                        preAcquisitionError = ex;
+                        throw;
+                    }
+                }
+
+                if (preAcquisitionError != null || cancellation.IsCancellationRequested)
+                {
+                    return Task.CompletedTask;
+                }
+
+                lock (regLock)
+                {
+                    PerformControllerSynchronization();
+                    ctx.Start(GetFrameClockResetOnStart());
+                }
+                return StartFrames();
+            },
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default).Unwrap();
+
+            return frames.ContinueWith(task =>
+            {
+                lock (regLock)
+                {
+                    cancellation.Dispose();
+                    collectFramesCancellation = null;
+                    if (frameQueue != null) ReleaseFrames(frameQueue);
+                    ctx.Stop();
+
+                    contextConfiguration.Dispose();
+                    acquisition = Task.CompletedTask;
+                }
+
+                // NB: Reported after acquisition is marked complete and regLock is released, since an
+                // observer may respond by disposing this context, which waits for both.
+                ReportConfigurationErrors();
+                if (task.IsFaulted && task.Exception is AggregateException ex)
+                {
+                    var error = ex.InnerExceptions.Count == 1 ? ex.InnerExceptions[0] : ex;
+                    frameReceived.OnError(error);
+                }
+
+                if (preAcquisitionError != null)
+                {
+                    ExceptionDispatchInfo.Capture(preAcquisitionError).Throw();
+                }
+            });
+        }
+
+        // NB: Called by StartAsync while holding regLock, so that a missing device fails acquisition start before any
+        // pre-acquisition configure action runs. The error is reported to the operator that queued the device.
+        void ValidatePreAcquisitionDevices(PreAcquisitionDevice[] devices)
+        {
+            foreach (var device in devices)
+            {
+                try { this.GetDeviceContext(device.DeviceAddress, device.DeviceType); }
+                catch (Exception ex)
+                {
+                    configurationErrors.Add((device.ReportError, ex));
+                    throw;
+                }
+            }
+        }
+
+        // NB: Runs a single acquisition shared by every device queued by ConfigurePreAcquisition, on the run's
+        // dedicated thread, with the block sizes set and the hardware stopped, and returns with the hardware stopped
+        // again. regLock is held only around each step that needs it, never while waiting for the data sequences, so
+        // that they and the rest of the workflow may access the hardware, and Dispose can cancel the run.
+        //
+        // The errors of a device, from its configure action, its data sequence or the disposal of its configuration,
+        // are added to configurationErrors, to be reported to the operator that queued it, and the first one is
+        // returned. A failure of the hardware, or of a frame observer, is thrown instead. Cancellation returns null.
+        Exception RunPreAcquisition(PreAcquisitionDevice[] devices, CancellationToken cancellationToken)
+        {
+            var errors = new List<(Action<Exception> Report, Exception Error)>();
+            var configurations = new Stack<(Action<Exception> Report, IDisposable Configuration)>(devices.Length);
+            try
+            {
+                lock (regLock)
+                {
+                    foreach (var device in devices)
+                    {
+                        if (cancellationToken.IsCancellationRequested) break;
+                        try { configurations.Push((device.ReportError, device.Configure(this))); }
+                        catch (Exception ex)
+                        {
+                            errors.Add((device.ReportError, ex));
+                            break;
+                        }
+                    }
+                }
+
+                if (errors.Count == 0 && !cancellationToken.IsCancellationRequested)
+                {
+                    var failure = AcquirePreAcquisitionData(devices, cancellationToken);
+                    if (failure.Error != null) errors.Add(failure);
+                }
+            }
+            finally
+            {
+                // NB: In reverse order, attempting every disposal, once the hardware has stopped
+                lock (regLock)
+                {
+                    while (configurations.Count > 0)
+                    {
+                        var (report, configuration) = configurations.Pop();
+                        try { configuration?.Dispose(); }
+                        catch (Exception ex) { errors.Add((report, ex)); }
+                    }
+
+                    configurationErrors.AddRange(errors);
+                }
+            }
+
+            // NB: Either the failure of a configure action or of a data sequence, or an error disposing a configuration,
+            // which may have left its device in pre-acquisition mode
+            return errors.Count > 0 ? errors[0].Error : null;
+        }
+
+        // NB: Starts the hardware, delivers frames to the data sequences until all of them complete, one of them fails,
+        // or the run is cancelled, then stops the hardware. Returns the first failure of a data sequence, together with
+        // the error reporter of its device, and throws a failure of the hardware or of a frame observer.
+        (Action<Exception> Report, Exception Error) AcquirePreAcquisitionData(
+            PreAcquisitionDevice[] devices,
+            CancellationToken cancellationToken)
+        {
+            // NB: Completes with the first failure of a data sequence, or with no error once all of them complete
+            var dataDone = new TaskCompletionSource<(Action<Exception> Report, Exception Error)>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+
+            using var frames = new Subject<oni.Frame>();
+            using var frameCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+            // NB: Subscribed before the hardware starts, so that no frame is missed. A failure does not end the merged
+            // sequence, so that the other data sequences are unsubscribed by this thread, at the end of this block, once
+            // the frame tasks have stopped, rather than by the thread that delivered the failure.
+            using (devices
+                .Select(device => GetPreAcquisitionData(device, frames))
+                .Merge()
+                .Subscribe(failure => dataDone.TrySetResult(failure), () => dataDone.TrySetResult(default)))
+            {
+                lock (regLock)
+                {
+                    ctx.Start(false); // NB: The frame clock is reset, if needed, when the main acquisition starts
+                }
+
+                try
+                {
+                    // NB: Frame distribution also stops by itself when frame reading fails or a frame observer throws.
+                    // Cancellation stops the frame tasks once the current read returns, which the hardware heartbeat
+                    // guarantees.
+                    var frameQueue = new BlockingCollection<oni.Frame>(MaxQueuedFrames);
+                    var (readTask, distributeTask) = StartFrameTasks(frames, frameQueue, frameCancellation);
+                    try
+                    {
+                        Task.WaitAny(new[] { dataDone.Task, distributeTask }, cancellationToken);
+                    }
+                    catch (OperationCanceledException) { } // NB: The run was cancelled
+                    finally
+                    {
+                        frameCancellation.Cancel();
+
+                        // NB: As in the main acquisition, frame distribution has also stopped once it disposes this
+                        // context, which waits for the run
+                        try { Task.WhenAll(Task.WhenAny(distributeTask, distributionStopped.Task), readTask).Wait(); }
+                        catch (AggregateException) { } // NB: Thrown below
+                        ReleaseFrames(frameQueue);
+                    }
+
+                    // NB: The read error first, since it also stops frame distribution. Each task fails with a
+                    // single exception.
+                    var frameTaskError = readTask.Exception ?? distributeTask.Exception;
+                    if (frameTaskError != null) ExceptionDispatchInfo.Capture(frameTaskError.InnerException).Throw();
+                }
+                finally
+                {
+                    lock (regLock)
+                    {
+                        ctx.Stop();
+                    }
+                }
+            }
+
+            // NB: Not completed if the run was cancelled before every data sequence completed
+            return dataDone.Task.IsCompleted ? dataDone.Task.Result : default;
+        }
+
+        // NB: Connects the device's data sequence to the frames of its device, with its timeout. Its failure, including
+        // a timeout, is produced as a value, together with the device's error reporter, and the sequence completes
+        // when the data sequence does. Deferred, so that Data is called on subscription and an exception it throws is
+        // a failure of the sequence. Data has no values, so the timeout counts from subscription, right before
+        // acquisition starts.
+        static IObservable<(Action<Exception> Report, Exception Error)> GetPreAcquisitionData(
+            PreAcquisitionDevice device,
+            IObservable<oni.Frame> frames)
+        {
+            var timeoutError = new TimeoutException(
+                $"The pre-acquisition of the {device.DeviceType.Name} device at address {device.DeviceAddress} did not " +
+                $"complete within {device.Timeout.TotalMilliseconds} ms.");
+
+            return Observable.Defer(() => device.Data(frames.Where(frame => frame.DeviceAddress == device.DeviceAddress)))
+                .Timeout(device.Timeout, Observable.Throw<Unit>(timeoutError))
+                .Select(_ => default((Action<Exception>, Exception)))
+                .Catch((Exception ex) => Observable.Return((device.ReportError, ex)));
+        }
+
+        // NB: Reads frames from hardware into frameQueue and delivers them to observer from a second task, decoupling
+        // OnNext from hardware reads. A read failure cancels both tasks. Used by both the main acquisition and
+        // pre-acquisition, which never run at the same time.
+        (Task ReadFrames, Task DistributeFrames) StartFrameTasks(
+            IObserver<oni.Frame> observer,
+            BlockingCollection<oni.Frame> frameQueue,
+            CancellationTokenSource cancellation)
+        {
+            var collectFramesToken = cancellation.Token;
+            var read = Task.Factory.StartNew(() =>
+            {
+                try
+                {
+                    while (!collectFramesToken.IsCancellationRequested)
+                    {
+                        // NB: This is a blocking call and there is no safe way to terminate it
+                        // other than ending the process. For this reason, it is the job of the
+                        // hardware to provide enough data (e.g. through a HeartbeatDevice") for
+                        // this call to return.
+                        oni.Frame frame;
+                        try { frame = ReadFrame(); }
+                        catch (Exception)
+                        {
+                            cancellation.Cancel();
+                            throw;
+                        }
+                        try { frameQueue.Add(frame, collectFramesToken); }
+                        catch (OperationCanceledException)
+                        {
+                            frame.Dispose();
+                            throw;
+                        }
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+#if DEBUG
+                    Console.WriteLine("Frame collection task has been cancelled by " + this.GetType());
+#endif
+                }
+            },
+            collectFramesToken,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+
+            var distribute = Task.Factory.StartNew(() =>
+            {
+                distributionThread = Thread.CurrentThread;
+                try
+                {
+                    while (!collectFramesToken.IsCancellationRequested)
+                    {
+                        if (frameQueue.TryTake(out oni.Frame frame, QueueTimeoutMilliseconds, collectFramesToken))
+                        {
+                            observer.OnNext(frame);
+                            frame.Dispose();
+                        }
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+#if DEBUG
+                    // NB: If the thread stops no frame has been collected
+                    Console.WriteLine("Frame distribution task has been cancelled by " + this.GetType());
+#endif
+                }
+            },
+            collectFramesToken,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+
+            return (read, distribute);
+        }
+
+        // Clear queue and free memory
+        static void ReleaseFrames(BlockingCollection<oni.Frame> frameQueue)
+        {
+            while (frameQueue.Count > 0)
+            {
+                var frame = frameQueue.Take();
+                frame.Dispose();
+            }
+            frameQueue.Dispose();
         }
 
         #region oni.Context Properties

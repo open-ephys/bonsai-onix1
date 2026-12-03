@@ -41,6 +41,31 @@ namespace OpenEphys.Onix1
                 .SubscribeSafe(observer));
         }
 
+        static readonly TimeSpan MaxPreAcquisitionTimeout = TimeSpan.FromMilliseconds(int.MaxValue);
+
+        // NB: See ContextTask.ConfigurePreAcquisition for when each argument runs and what it may do
+        public static IObservable<TContext> ConfigurePreAcquisition<TContext, TResult>(
+            this IObservable<TContext> source,
+            uint deviceAddress,
+            Type deviceType,
+            TimeSpan timeout,
+            Func<IObservable<oni.Frame>, IObservable<TResult>> data,
+            Func<TContext, IDisposable> configure) where TContext : ContextTask
+        {
+            // NB: Checked when the operator is built, rather than when acquisition starts. The maximum is the longest
+            // timeout the default Rx scheduler's timers accept.
+            if (timeout <= TimeSpan.Zero || timeout > MaxPreAcquisitionTimeout)
+            {
+                throw new ArgumentOutOfRangeException(nameof(timeout), timeout,
+                    $"The pre-acquisition timeout must be greater than zero and at most {MaxPreAcquisitionTimeout}.");
+            }
+
+            return source.ConfigureContext(
+                (context, action, reportError) => context.ConfigurePreAcquisition(
+                    deviceAddress, deviceType, timeout, data, ctx => action((TContext)ctx), reportError),
+                configure);
+        }
+
         /// <summary>
         /// Runs a configuration action that reports errors to the operator's observer.
         /// </summary>
