@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reactive.Disposables;
 using System.Reactive.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace OpenEphys.Onix1.Tests
@@ -15,10 +16,38 @@ namespace OpenEphys.Onix1.Tests
         static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(5);
         static readonly TimeSpan LongTimeout = TimeSpan.FromSeconds(30);
 
-        // NB: Pre-acquisition runs, fails and reports its errors synchronously inside StartAsync
-        static void Start(ContextTask context)
+        // NB: With pre-acquisition queued, StartAsync returns once the context is configured, and pre-acquisition runs
+        // as the first phase of the returned run
+        static Task Start(ContextTask context, CancellationToken cancellationToken = default)
         {
-            context.StartAsync((int)context.MaxReadFrameSize, (int)context.MaxWriteFrameSize);
+            return context.StartAsync((int)context.MaxReadFrameSize, (int)context.MaxWriteFrameSize, cancellationToken);
+        }
+
+        // Waits for a run that ends during pre-acquisition, and returns the error that ended it, if any
+        static Exception WaitForRunEnd(Task run)
+        {
+            try
+            {
+                Assert.True(run.Wait(WaitTimeout), "The run did not end.");
+                return null;
+            }
+            catch (AggregateException ex)
+            {
+                return ex.InnerException;
+            }
+        }
+
+        // Starts acquisition and waits for a frame of the main acquisition, which only starts once pre-acquisition
+        // has ended
+        static Task StartAndWaitForAcquisition(ContextTask context)
+        {
+            using var acquired = new ManualResetEventSlim();
+            using (context.GroupedFrames.Merge().Take(1).Subscribe(_ => acquired.Set()))
+            {
+                var run = Start(context);
+                Assert.True(acquired.Wait(WaitTimeout), "The main acquisition did not start.");
+                return run;
+            }
         }
 
         // The first error reported to an operator's observer
@@ -74,7 +103,7 @@ namespace OpenEphys.Onix1.Tests
                     _ => Disposable.Create(() => observedBeforeAcquisition = Volatile.Read(ref observedFrames)));
             }
 
-            Start(context);
+            StartAndWaitForAcquisition(context);
 
             for (int i = 0; i < addresses.Length; i++)
             {
@@ -106,7 +135,7 @@ namespace OpenEphys.Onix1.Tests
                     });
                 });
 
-            Start(context);
+            StartAndWaitForAcquisition(context);
 
             Assert.Equal(new[] { "configured", "completed", "disposed" }, events);
             Assert.False(runningAtDisposal);
@@ -138,11 +167,7 @@ namespace OpenEphys.Onix1.Tests
 
             // NB: Not on a thread pool thread, where Dispose would run DisposeContext inline while waiting for it,
             // which does not deadlock. On another thread, so that a deadlock fails the test instead of hanging it.
-            new Thread(() =>
-            {
-                try { Start(context); }
-                catch (InvalidOperationException) { }
-            }) { IsBackground = true }.Start();
+            new Thread(() => Start(context)) { IsBackground = true }.Start();
             Assert.True(disposed.Wait(WaitTimeout), "Disposing the context from the error handler did not return.");
             Assert.Same(failure, reported);
 
@@ -152,7 +177,7 @@ namespace OpenEphys.Onix1.Tests
         }
 
         // A pre-acquisition whose device sends no frames fails with a timeout, reported to the operator that queued
-        // it, instead of blocking acquisition start.
+        // it, and the main acquisition does not start.
         [Fact]
         public void DeviceSendsNoFrames_ReportsTimeout()
         {
@@ -170,7 +195,7 @@ namespace OpenEphys.Onix1.Tests
                 });
 
             var stopwatch = Stopwatch.StartNew();
-            var error = Assert.Throws<TimeoutException>(() => Start(context));
+            var error = Assert.IsType<TimeoutException>(WaitForRunEnd(Start(context)));
             // NB: With a margin below the timeout, since timers can fire slightly early
             Assert.InRange(stopwatch.Elapsed, timeout - TimeSpan.FromMilliseconds(50), WaitTimeout);
             Assert.True(reported.IsReported, "The timeout was not reported.");
@@ -193,42 +218,50 @@ namespace OpenEphys.Onix1.Tests
                 _ => Observable.Never<int>(),
                 _ => Disposable.Create(() => otherDisposed = true));
 
-            var stopwatch = Stopwatch.StartNew();
-            Assert.Throws<TimeoutException>(() => Start(context));
-            Assert.InRange(stopwatch.Elapsed, TimeSpan.Zero, WaitTimeout);
+            Assert.IsType<TimeoutException>(WaitForRunEnd(Start(context)));
             Assert.True(failing.IsReported, "The timeout was not reported.");
             Assert.IsType<TimeoutException>(failing.Error);
             Assert.False(other.IsReported, "A cancelled pre-acquisition reported an error.");
             Assert.True(otherDisposed, "The configuration of a cancelled pre-acquisition was not disposed.");
         }
 
-        // When a data sequence fails, the data sequences of the other devices are unsubscribed by acquisition start,
-        // which holds the context's locks, so that code that runs on unsubscription can access the hardware, before
-        // acquisition start returns.
+        // When a data sequence fails, the data sequences of the other devices are unsubscribed once the frame tasks
+        // have stopped, and code that runs on unsubscription can access the hardware.
         [Fact]
-        public void DataFailure_OtherDevicesUnsubscribedByAcquisitionStart()
+        public void DataFailure_OtherDevicesUnsubscription_CanAccessHardware()
         {
-            using var context = new GenericContextTask(TestDriver.Name, TestDriver.Index);
+            // NB: Not disposed if the run deadlocks, since disposing would then hang the test run
+            var context = new GenericContextTask(TestDriver.Name, TestDriver.Index);
             var addresses = context.DeviceTable.Keys.Take(2).ToArray();
-            var otherThread = default(Thread);
+            var unsubscribed = false;
+            Exception unsubscriptionError = null;
 
             var failing = QueuePreAcquisition(context, addresses[0], TimeSpan.FromMilliseconds(200),
                 _ => Observable.Never<int>());
             var other = QueuePreAcquisition(context, addresses[1], LongTimeout,
                 _ => Observable.Never<int>().Finally(() =>
                 {
-                    context.ReadRegister(addresses[1], TestDevice.ENABLE);
-                    otherThread = Thread.CurrentThread;
+                    try
+                    {
+                        context.ReadRegister(addresses[1], TestDevice.ENABLE);
+                        unsubscribed = true;
+                    }
+                    catch (Exception ex) { unsubscriptionError = ex; }
                 }));
 
-            Assert.Throws<TimeoutException>(() => Start(context));
-            Assert.Same(Thread.CurrentThread, otherThread);
-            Assert.IsType<TimeoutException>(failing.Error);
-            Assert.False(other.IsReported, "A cancelled pre-acquisition reported an error.");
+            var error = WaitForRunEnd(Start(context));
+            using (context)
+            {
+                Assert.IsType<TimeoutException>(error);
+                Assert.Null(unsubscriptionError);
+                Assert.True(unsubscribed, "The data sequence of the other device was not unsubscribed.");
+                Assert.IsType<TimeoutException>(failing.Error);
+                Assert.False(other.IsReported, "A cancelled pre-acquisition reported an error.");
+            }
         }
 
         // A configuration that fails to dispose after the data sequence of another device failed is reported by its
-        // own operator, while acquisition start fails with the error of the data sequence.
+        // own operator, while the run ends with the error of the data sequence.
         [Fact]
         public void DisposalFailure_AfterDataFailure_IsReported()
         {
@@ -243,18 +276,20 @@ namespace OpenEphys.Onix1.Tests
                 _ => Observable.Never<int>(),
                 _ => Disposable.Create(() => throw disposalFailure));
 
-            Assert.Same(dataFailure, Assert.Throws<InvalidOperationException>(() => Start(context)));
+            Assert.Same(dataFailure, WaitForRunEnd(Start(context)));
             Assert.Same(dataFailure, failing.Error);
             Assert.Same(disposalFailure, other.Error);
         }
 
-        // A read failure during pre-acquisition fails acquisition start with the read error, not with the
-        // cancellation of the data sequences, and is not reported as a failure of any of them.
+        // A read failure during pre-acquisition ends the run with the read error, which is reported to frame observers
+        // as during the main acquisition, not as a failure of any data sequence.
         [Fact]
-        public void ReadFailure_ThrowsReadError()
+        public void ReadFailure_EndsRunWithReadError()
         {
             using var context = new GenericContextTask(TestDriver.Name, TestDriver.Index);
             var address = context.DeviceTable.Keys.First();
+            Exception observed = null;
+            context.GroupedFrames.Subscribe(_ => { }, ex => observed = ex);
 
             var reported = QueuePreAcquisition(context, address, LongTimeout,
                 _ => Observable.Never<int>(),
@@ -264,19 +299,18 @@ namespace OpenEphys.Onix1.Tests
                     return Disposable.Empty;
                 });
 
-            var stopwatch = Stopwatch.StartNew();
-            Assert.Throws<oni.ONIException>(() => Start(context));
-            Assert.InRange(stopwatch.Elapsed, TimeSpan.Zero, WaitTimeout);
+            var error = Assert.IsType<oni.ONIException>(WaitForRunEnd(Start(context)));
+            Assert.Same(error, observed);
             Assert.False(reported.IsReported, "A read failure was reported as a data failure.");
         }
 
-        // A read failure cancels the data sequences from the frame reading thread. They are unsubscribed by acquisition
-        // start, which holds the context's locks, so that code that runs on unsubscription does not wait for them
-        // on that thread while acquisition start waits for it.
+        // A read failure cancels the data sequences from the frame reading thread. They are unsubscribed by the run
+        // once the frame tasks have stopped, so code that runs on unsubscription does not wait for them on that
+        // thread while the run waits for it.
         [Fact]
         public void ReadFailure_UnsubscriptionAccessesHardware_DoesNotDeadlock()
         {
-            // NB: Not disposed if acquisition start deadlocks, since disposing would then hang the test run
+            // NB: Not disposed if the run deadlocks, since disposing would then hang the test run
             var context = new GenericContextTask(TestDriver.Name, TestDriver.Index);
             var address = context.DeviceTable.Keys.First();
             QueuePreAcquisition(context, address, LongTimeout,
@@ -287,14 +321,7 @@ namespace OpenEphys.Onix1.Tests
                     return Disposable.Empty;
                 });
 
-            // NB: On another thread, so that a deadlock fails the test instead of hanging it
-            var start = new Thread(() =>
-            {
-                try { Start(context); }
-                catch (oni.ONIException) { }
-            }) { IsBackground = true };
-            start.Start();
-            Assert.True(start.Join(WaitTimeout), "Acquisition start did not return.");
+            Assert.IsType<oni.ONIException>(WaitForRunEnd(Start(context)));
             context.Dispose();
         }
 
@@ -324,10 +351,10 @@ namespace OpenEphys.Onix1.Tests
             new GenericContextTask(TestDriver.Name, TestDriver.Index).Dispose();
         }
 
-        // An exception that escapes a frame observer during pre-acquisition fails acquisition start right away,
-        // instead of a data sequence timing out later.
+        // An exception that escapes a frame observer during pre-acquisition ends the run right away, instead of a
+        // data sequence timing out later.
         [Fact]
-        public void FrameObserverFailure_ThrowsObserverError()
+        public void FrameObserverFailure_EndsRunWithObserverError()
         {
             using var context = new GenericContextTask(TestDriver.Name, TestDriver.Index);
             var address = context.DeviceTable.Keys.First();
@@ -337,10 +364,7 @@ namespace OpenEphys.Onix1.Tests
             var reported = QueuePreAcquisition(context, address, LongTimeout,
                 frames => Observable.Create<int>(_ => frames.Subscribe(frame => throw failure)));
 
-            var stopwatch = Stopwatch.StartNew();
-            var thrown = Assert.Throws<InvalidOperationException>(() => Start(context));
-            Assert.Same(failure, thrown);
-            Assert.InRange(stopwatch.Elapsed, TimeSpan.Zero, WaitTimeout);
+            Assert.Same(failure, WaitForRunEnd(Start(context)));
             Assert.False(reported.IsReported, "A frame observer failure was reported as a data failure.");
         }
 
@@ -355,8 +379,8 @@ namespace OpenEphys.Onix1.Tests
                 frames => frames.Take(1).Select<oni.Frame, int>(_ => throw new InvalidOperationException()),
                 _ => { Interlocked.Increment(ref configured); return Disposable.Empty; });
 
-            Assert.Throws<InvalidOperationException>(() => Start(context));
-            Start(context);
+            Assert.IsType<InvalidOperationException>(WaitForRunEnd(Start(context)));
+            StartAndWaitForAcquisition(context);
 
             Assert.Equal(1, configured);
             Assert.True(context.Running);
@@ -380,7 +404,7 @@ namespace OpenEphys.Onix1.Tests
                 frames => { dataRequested = true; return frames.Take(1); },
                 _ => throw failure);
 
-            Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => Start(context)));
+            Assert.Same(failure, WaitForRunEnd(Start(context)));
             Assert.True(reported.IsReported, "The configuration error was not reported.");
             Assert.Same(failure, reported.Error);
             Assert.True(earlierDisposed, "An earlier configuration was not disposed.");
@@ -388,10 +412,10 @@ namespace OpenEphys.Onix1.Tests
             Assert.False(context.Running);
         }
 
-        // A configuration that fails to dispose after a successful pre-acquisition fails acquisition start, since
-        // the device may be left in its pre-acquisition mode.
+        // A configuration that fails to dispose after a successful pre-acquisition ends the run, since the device may
+        // be left in its pre-acquisition mode.
         [Fact]
-        public void DisposalFailure_FailsAcquisitionStart()
+        public void DisposalFailure_EndsRun()
         {
             using var context = new GenericContextTask(TestDriver.Name, TestDriver.Index);
             var address = context.DeviceTable.Keys.First();
@@ -401,37 +425,33 @@ namespace OpenEphys.Onix1.Tests
                 frames => frames.Take(1),
                 _ => Disposable.Create(() => throw failure));
 
-            Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => Start(context)));
+            Assert.Same(failure, WaitForRunEnd(Start(context)));
             Assert.True(reported.IsReported, "The disposal error was not reported.");
             Assert.Same(failure, reported.Error);
             Assert.False(context.Running);
         }
 
-        // Accessing the hardware from a data sequence would wait for locks that acquisition start holds while it
-        // waits for that sequence. It fails instead of deadlocking.
+        // No lock is held while pre-acquisition waits for the data sequences, so they can access the hardware.
         [Fact]
-        public void RegisterAccessFromData_ReportsError()
+        public void RegisterAccessFromData_Succeeds()
         {
-            // NB: Not disposed if acquisition start deadlocks, since disposing would then hang the test run
+            // NB: Not disposed if the run deadlocks, since disposing would then hang the test run
             var context = new GenericContextTask(TestDriver.Name, TestDriver.Index);
             var address = context.DeviceTable.Keys.First();
+            var reads = 0;
 
             var reported = QueuePreAcquisition(context, address, LongTimeout,
-                frames => frames.Take(1).Do(_ => context.ReadRegister(address, TestDevice.ENABLE)));
+                frames => frames.Take(1).Do(_ =>
+                {
+                    context.ReadRegister(address, TestDevice.ENABLE);
+                    reads++;
+                }));
 
-            // NB: On another thread, so that a deadlock fails the test instead of hanging it
-            var start = new Thread(() =>
-            {
-                try { Start(context); }
-                catch (InvalidOperationException) { }
-            }) { IsBackground = true };
-            start.Start();
-            Assert.True(start.Join(WaitTimeout), "Acquisition start did not return.");
-
+            StartAndWaitForAcquisition(context);
             using (context)
             {
-                var error = Assert.IsType<InvalidOperationException>(reported.Error);
-                Assert.Contains("pre-acquisition data sequence", error.Message);
+                Assert.Null(reported.Error);
+                Assert.Equal(1, reads);
             }
         }
 
@@ -458,34 +478,122 @@ namespace OpenEphys.Onix1.Tests
             Assert.False(reported.IsReported);
         }
 
-        // Disposing the context during pre-acquisition waits at most until the data sequences time out.
+        // StartAsync returns while pre-acquisition runs, and disposing the context cancels pre-acquisition instead of
+        // waiting for the data sequences to complete or time out. Nothing is reported, and the hardware is closed when
+        // Dispose returns.
         [Fact]
-        public void Dispose_DuringPreAcquisition_ReturnsAfterTimeout()
+        public void Dispose_DuringPreAcquisition_CancelsIt()
         {
             var context = new GenericContextTask(TestDriver.Name, TestDriver.Index);
             var address = context.DeviceTable.Keys.First();
-            var timeout = TimeSpan.FromSeconds(1);
-
             using var configured = new ManualResetEventSlim();
-            QueuePreAcquisition(context, address, timeout,
-                _ => Observable.Never<int>(),
-                _ => { configured.Set(); return Disposable.Empty; });
+            using var released = new ManualResetEventSlim();
 
-            new Thread(() =>
-            {
-                try { Start(context); }
-                catch (TimeoutException) { }
-            }) { IsBackground = true }.Start();
+            var reported = QueuePreAcquisition(context, address, LongTimeout,
+                _ => Observable.Never<int>(),
+                _ =>
+                {
+                    configured.Set();
+                    return Disposable.Create(released.Set);
+                });
+
+            var run = Start(context);
             Assert.True(configured.Wait(WaitTimeout), "Pre-acquisition did not start.");
+            Assert.False(run.IsCompleted, "The run ended before pre-acquisition was cancelled.");
 
             var dispose = new Thread(context.Dispose) { IsBackground = true };
             dispose.Start();
-            Assert.True(dispose.Join(timeout + WaitTimeout), "Dispose did not return.");
+            Assert.True(dispose.Join(WaitTimeout), "Dispose did not cancel pre-acquisition.");
+            Assert.True(released.IsSet, "The pre-acquisition configuration was not disposed.");
+            Assert.Null(WaitForRunEnd(run));
+            Assert.False(reported.IsReported, "Cancelling pre-acquisition reported an error.");
             new GenericContextTask(TestDriver.Name, TestDriver.Index).Dispose();
         }
 
-        // A pre-acquisition whose device is missing, or has another type, fails before any configure action runs, with
-        // the error reported to the operator that queued it.
+        // Cancelling the token passed to StartAsync, as StartAcquisition does when the workflow stops, cancels
+        // pre-acquisition and ends the run without starting the main acquisition, and the context can start again.
+        [Fact]
+        public void CancelStart_DuringPreAcquisition_CancelsIt()
+        {
+            using var context = new GenericContextTask(TestDriver.Name, TestDriver.Index);
+            var address = context.DeviceTable.Keys.First();
+            using var cancellation = new CancellationTokenSource();
+            using var configured = new ManualResetEventSlim();
+            var released = false;
+
+            var reported = QueuePreAcquisition(context, address, LongTimeout,
+                _ => Observable.Never<int>(),
+                _ =>
+                {
+                    configured.Set();
+                    return Disposable.Create(() => released = true);
+                });
+
+            var run = Start(context, cancellation.Token);
+            Assert.True(configured.Wait(WaitTimeout), "Pre-acquisition did not start.");
+
+            var stopwatch = Stopwatch.StartNew();
+            cancellation.Cancel();
+            Assert.Null(WaitForRunEnd(run));
+            Assert.InRange(stopwatch.Elapsed, TimeSpan.Zero, WaitTimeout);
+            Assert.True(released, "The pre-acquisition configuration was not disposed.");
+            Assert.False(reported.IsReported, "Cancelling pre-acquisition reported an error.");
+            Assert.False(context.Running);
+
+            StartAndWaitForAcquisition(context);
+            Assert.True(context.Running);
+        }
+
+        // In a linear workflow, StartAcquisition starts acquisition while the workflow subscribes, and the workflow
+        // can only be stopped once subscribing returns. Subscribing returns while pre-acquisition runs, and stopping
+        // the workflow, which disposes the subscription, cancels pre-acquisition.
+        [Fact]
+        public void StopWorkflow_DuringPreAcquisition_CancelsIt()
+        {
+            var context = new GenericContextTask(TestDriver.Name, TestDriver.Index);
+            var address = context.DeviceTable.Keys.First();
+            using var configured = new ManualResetEventSlim();
+            using var released = new ManualResetEventSlim();
+            var reported = new ReportedError();
+
+            var startAcquisition = new StartAcquisition
+            {
+                ReadSize = (int)context.MaxReadFrameSize,
+                WriteSize = (int)context.MaxWriteFrameSize
+            };
+            var workflow = startAcquisition.Process(Observable.Never<GenericContextTask>().StartWith(context)
+                .ConfigurePreAcquisition(address, typeof(TestDevice), LongTimeout,
+                    _ => Observable.Never<int>(),
+                    _ =>
+                    {
+                        configured.Set();
+                        return Disposable.Create(released.Set);
+                    }));
+
+            // NB: On another thread, so that a subscription blocked by pre-acquisition fails the test instead of
+            // hanging it
+            IDisposable subscription = null;
+            var subscribe = new Thread(() => subscription = workflow.Subscribe(_ => { }, reported.Report))
+            {
+                IsBackground = true
+            };
+            subscribe.Start();
+            Assert.True(subscribe.Join(WaitTimeout), "Subscribing did not return while pre-acquisition runs.");
+            Assert.True(configured.Wait(WaitTimeout), "Pre-acquisition did not start.");
+            Assert.False(released.IsSet, "Pre-acquisition ended before the workflow stopped.");
+
+            subscription.Dispose();
+            Assert.True(released.Wait(WaitTimeout), "Stopping the workflow did not cancel pre-acquisition.");
+            Assert.False(reported.IsReported, "Cancelling pre-acquisition reported an error.");
+
+            // NB: If the context was not closed, it still holds the host index, and the test driver refuses to open
+            // it again with ONI_ERETRIG
+            context.Dispose();
+            new GenericContextTask(TestDriver.Name, TestDriver.Index).Dispose();
+        }
+
+        // A pre-acquisition whose device is missing, or has another type, fails acquisition start before any configure
+        // action runs, with the error reported to the operator that queued it.
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
@@ -503,7 +611,8 @@ namespace OpenEphys.Onix1.Tests
                 frames => frames.Take(1),
                 deviceType: wrongType ? typeof(Heartbeat) : typeof(TestDevice));
 
-            var thrown = Assert.Throws<InvalidOperationException>(() => Start(context));
+            // NB: Thrown by StartAsync itself, not by the run it returns
+            var thrown = Assert.IsType<InvalidOperationException>(Record.Exception(() => { Start(context); }));
             Assert.True(reported.IsReported, "The device error was not reported.");
             Assert.Same(thrown, reported.Error);
             Assert.False(validReported.IsReported, "The error was reported by the operator whose device is valid.");
