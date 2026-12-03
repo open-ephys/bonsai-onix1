@@ -799,15 +799,17 @@ namespace OpenEphys.Onix1
                             cancellation.Cancel();
                             throw;
                         }
-                        frameQueue.Add(frame, collectFramesToken);
-
+                        try { frameQueue.Add(frame, collectFramesToken); }
+                        catch (OperationCanceledException)
+                        {
+                            frame.Dispose();
+                            throw;
+                        }
                     }
                 }
                 catch (OperationCanceledException)
                 {
 #if DEBUG
-                    // NB: If FrameQueue.Add has not been called, frame has ref count 0 when it exits
-                    // while loop context and will be disposed.
                     Console.WriteLine("Frame collection task has been cancelled by " + this.GetType());
 #endif
                 }
