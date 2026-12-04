@@ -1,5 +1,8 @@
 using System;
+using System.Linq;
+using System.Reactive.Disposables;
 using System.Reactive.Linq;
+using System.Threading;
 using Xunit;
 
 namespace OpenEphys.Onix1.Tests
@@ -193,6 +196,105 @@ namespace OpenEphys.Onix1.Tests
                 first.Dispose();
                 Assert.Same(deviceInfo, GetDevice(name));
             }
+        }
+
+        // NB: How long to wait for a thread before considering it deadlocked. Passing tests never reach it, so it
+        // only delays failures; keep it long enough not to fail on a slow or loaded machine.
+        static readonly TimeSpan DeadlockTimeout = TimeSpan.FromSeconds(5);
+
+        // The code a data operator runs when it receives its device runs without the device manager's lock, so it
+        // can access the hardware, and other contexts can register and unregister devices meanwhile.
+        [Fact]
+        public void GetDevice_Observer_RunsWithoutManagerLock()
+        {
+            var name = DeviceName(nameof(GetDevice_Observer_RunsWithoutManagerLock), "A");
+            var otherName = DeviceName(nameof(GetDevice_Observer_RunsWithoutManagerLock), "B");
+            using var context = new GenericContextTask(TestDriver.Name, TestDriver.Index);
+
+            using (Register(name, context, 0))
+            {
+                var registeredMeanwhile = false;
+                GetDevice(name);
+                DeviceManager.GetDevice(name).Subscribe(_ =>
+                {
+                    // NB: On another thread, which waits if this thread holds the lock
+                    var register = new Thread(() => Register(otherName, context, 1).Dispose()) { IsBackground = true };
+                    register.Start();
+                    registeredMeanwhile = register.Join(DeadlockTimeout);
+                });
+
+                Assert.True(registeredMeanwhile, "Registering a device waited for a data operator's subscription.");
+            }
+        }
+
+        // Stopping acquisition unregisters the context's devices while holding the context's lock. A data operator
+        // that receives its device at that moment and reads a register must not deadlock with it.
+        // NB: If this regresses, the deadlocked threads keep the device manager's lock and the context's host index
+        // for the rest of the test run, so tests that open the same host index later fail too.
+        [Fact]
+        public void StopAcquisition_WhileOperatorReadsRegister_DoesNotDeadlock()
+        {
+            var name = DeviceName(nameof(StopAcquisition_WhileOperatorReadsRegister_DoesNotDeadlock), "A");
+            var context = new GenericContextTask(TestDriver.Name, TestDriver.Index);
+            var address = context.DeviceTable.Keys.First();
+            using var operatorReceivedDevice = new ManualResetEventSlim();
+            using var stopHoldsContextLock = new ManualResetEventSlim();
+
+            // NB: Configurations are disposed in reverse order when acquisition stops, so the second one runs first,
+            // holding the context's lock, and waits until the operator has received its device. The registration is
+            // disposed right after it.
+            context.ConfigureDirectDevice(c => Register(name, c, address), _ => { });
+            context.ConfigureDirectDevice(c => Disposable.Create(() =>
+            {
+                operatorReceivedDevice.Wait(DeadlockTimeout);
+                stopHoldsContextLock.Set();
+            }), _ => { });
+
+            using var stop = new CancellationTokenSource();
+            using var stopped = new ManualResetEventSlim();
+            context.StartAsync((int)context.MaxReadFrameSize, (int)context.MaxWriteFrameSize, stop.Token)
+                .ContinueWith(_ => stopped.Set());
+
+            Exception operatorError = null;
+            var dataOperator = new Thread(() => DeviceManager.GetDevice(name).Subscribe(deviceInfo =>
+            {
+                operatorReceivedDevice.Set();
+                stopHoldsContextLock.Wait(DeadlockTimeout);
+                try { context.ReadRegister(address, 0); }
+                catch (Exception ex) { operatorError = ex; }
+            },
+            ex => operatorError = ex)) { IsBackground = true };
+            dataOperator.Start();
+
+            stop.Cancel();
+            Assert.True(stopped.Wait(DeadlockTimeout), "Stopping acquisition did not return.");
+            Assert.True(dataOperator.Join(DeadlockTimeout), "The data operator's register read did not return.");
+            Assert.Null(operatorError);
+            context.Dispose();
+        }
+
+        // A data operator may dispose the context of the device it receives, e.g. when it fails and the workflow is
+        // torn down. Disposing the context waits for acquisition to stop, which unregisters the device.
+        [Fact]
+        public void GetDevice_ObserverDisposesRunningContext_DoesNotDeadlock()
+        {
+            var name = DeviceName(nameof(GetDevice_ObserverDisposesRunningContext_DoesNotDeadlock), "A");
+            var context = new GenericContextTask(TestDriver.Name, TestDriver.Index);
+            var address = context.DeviceTable.Keys.First();
+            context.ConfigureDirectDevice(c => Register(name, c, address), _ => { });
+
+            using var stopped = new ManualResetEventSlim();
+            context.StartAsync((int)context.MaxReadFrameSize, (int)context.MaxWriteFrameSize)
+                .ContinueWith(_ => stopped.Set());
+
+            // NB: On another thread, so that a deadlock fails the test instead of hanging it
+            var dataOperator = new Thread(() => DeviceManager.GetDevice(name).Subscribe(
+                deviceInfo => deviceInfo.Context.Dispose(),
+                _ => { })) { IsBackground = true };
+            dataOperator.Start();
+
+            Assert.True(dataOperator.Join(DeadlockTimeout), "Disposing the context from the data operator did not return.");
+            Assert.True(stopped.Wait(DeadlockTimeout), "Acquisition did not stop.");
         }
     }
 }
