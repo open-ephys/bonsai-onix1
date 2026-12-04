@@ -69,11 +69,10 @@ namespace OpenEphys.Onix1
                 }
 
                 var subject = new AsyncSubject<DeviceInfo>();
-                var dispose = Disposable.Create(() =>
-                {
-                    subject.Dispose();
-                    deviceMap.Remove(name);
-                });
+
+                // NB: The subject is not disposed, so that an operator that looked the device up just before it was
+                // removed still receives it (see GetDevice). It holds no resources, and is collected once unused.
+                var dispose = Disposable.Create(() => deviceMap.Remove(name));
 
                 var deviceDisposable = new DeviceDisposable(subject, dispose);
                 deviceMap.Add(name, deviceDisposable);
@@ -90,6 +89,7 @@ namespace OpenEphys.Onix1
 
             return Observable.Create<DeviceInfo>(observer =>
             {
+                AsyncSubject<DeviceInfo> subject;
                 lock (managerLock)
                 {
                     if (!deviceMap.TryGetValue(name, out var deviceDisposable))
@@ -100,8 +100,13 @@ namespace OpenEphys.Onix1
                         );
                     }
 
-                    return deviceDisposable.Subject.SubscribeSafe(observer);
+                    subject = deviceDisposable.Subject;
                 }
+
+                // NB: Outside the lock, since the subject has completed and calls the observer right here, which
+                // may access the hardware, e.g. to read a register. A context holds its own lock while it
+                // registers and unregisters devices, so calling the observer under this lock could deadlock.
+                return subject.SubscribeSafe(observer);
             });
         }
 
