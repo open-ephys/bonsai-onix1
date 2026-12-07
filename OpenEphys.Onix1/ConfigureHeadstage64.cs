@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing.Design;
 using System.Threading;
@@ -162,7 +163,7 @@ namespace OpenEphys.Onix1
                 // NB: Wait for 1 second to discharge the headstage in the case that they have e.g. just
                 // restarted the workflow automatically with nearly no delay from the last run. 
                 Thread.Sleep(1000);
-                device.WriteRegister(PortController.PORTVOLTAGE, (uint)(voltage * 10));
+                device.WriteRegister(PortController.PORTVOLTAGE, ToPortVoltageRegister(voltage));
                 Thread.Sleep(500);
                 return CheckLinkState(device);
             }
@@ -184,14 +185,17 @@ namespace OpenEphys.Onix1
                 Thread.Sleep(1000);
 
                 // Start with brief high voltage to charge caps
-                device.WriteRegister(PortController.PORTVOLTAGE, (uint)(ChargeVoltage * 10));
+                device.WriteRegister(PortController.PORTVOLTAGE, ToPortVoltageRegister(ChargeVoltage));
                 Thread.Sleep(10);
 
-                // Ramp voltage down to find lowest lock voltage
+                // Ramp voltage down to find the highest voltage at which the link is lost. If the link
+                // holds down to MinVoltage, use one step below MinVoltage.
                 voltage = MaxVoltage;
-                for (; voltage >= MinVoltage; voltage -= VoltageIncrement)
+                var lockLost = false;
+                foreach (var searchVoltage in SearchVoltages(MaxVoltage, MinVoltage, -VoltageIncrement))
                 {
-                    device.WriteRegister(PortController.PORTVOLTAGE, (uint)(10 * voltage));
+                    voltage = searchVoltage;
+                    device.WriteRegister(PortController.PORTVOLTAGE, ToPortVoltageRegister(voltage));
                     Thread.Sleep(200);
                     if (!CheckLinkState(device))
                     {
@@ -199,16 +203,26 @@ namespace OpenEphys.Onix1
                         {
                             return false;
                         }
-                        else break;
+
+                        lockLost = true;
+                        break;
                     }
                 }
 
-                device.WriteRegister(PortController.PORTVOLTAGE, (uint)(10 * MinVoltage));
+                if (!lockLost)
+                {
+                    voltage = Math.Round(MinVoltage - VoltageIncrement, 1);
+                }
+
+                device.WriteRegister(PortController.PORTVOLTAGE, ToPortVoltageRegister(MinVoltage));
                 Thread.Sleep(100);
                 device.WriteRegister(PortController.PORTVOLTAGE, 0);
                 Thread.Sleep(1000);
-                voltage += 0.4 * voltage + 2.0; // NB: Empirical from tethers of different lengths in order to get 5.0V to 5.3V at headstage
-                device.WriteRegister(PortController.PORTVOLTAGE, (uint)(10 * voltage));
+                // NB: Empirical from tethers of different lengths. Targets 5.0 V to 5.3 V at the headstage,
+                // which gives full operation while staying below the 5.5 V absolute maximum rating of its
+                // components.
+                voltage += 0.4 * voltage + 2.0;
+                device.WriteRegister(PortController.PORTVOLTAGE, ToPortVoltageRegister(voltage));
                 Thread.Sleep(200);
                 return CheckLinkState(device);
             }
