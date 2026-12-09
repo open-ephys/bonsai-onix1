@@ -1,4 +1,5 @@
-﻿using System.Threading;
+﻿using System;
+using System.Threading;
 
 namespace OpenEphys.Onix1
 {
@@ -17,13 +18,14 @@ namespace OpenEphys.Onix1
             const double VoltageIncrement = 0.2;
 
             voltage = MinVoltage;
-            for (; voltage <= MaxVoltage; voltage += VoltageIncrement)
+            foreach (var searchVoltage in SearchVoltages(MinVoltage, MaxVoltage, VoltageIncrement))
             {
+                voltage = searchVoltage;
                 SetVoltage(device, voltage);
 
                 if (CheckLinkState(device))
                 {
-                    voltage += VoltageOffset;
+                    voltage = Math.Round(voltage + VoltageOffset, 1);
                     SetVoltage(device, voltage);
                     return CheckLinkState(device);
                 }
@@ -36,7 +38,7 @@ namespace OpenEphys.Onix1
         {
             device.WriteRegister(PortController.PORTVOLTAGE, 0);
             Thread.Sleep(200);
-            device.WriteRegister(PortController.PORTVOLTAGE, (uint)(10 * voltage));
+            device.WriteRegister(PortController.PORTVOLTAGE, ToPortVoltageRegister(voltage));
             Thread.Sleep(200);
         }
     }

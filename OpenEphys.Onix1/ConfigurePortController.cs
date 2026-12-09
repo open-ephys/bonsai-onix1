@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Reactive.Disposables;
 using System.Reflection;
@@ -24,6 +25,29 @@ namespace OpenEphys.Onix1
         [TypeConverter(typeof(PortVoltageConverter))]
         public AutoPortVoltage PortVoltage { get; set; } = new();
 
+        // NB: The PORTVOLTAGE register holds the port voltage in tenths of a volt. Round rather than
+        // truncate, so that a computed voltage slightly below a tenth because of floating-point error
+        // (e.g. 4.0 + 0.1 + 0.1 = 4.199999999999999) is not applied 0.1 V low, and so that a requested
+        // value with more than one decimal (e.g. 5.56) is applied as the one-decimal value displayed.
+        protected static uint ToPortVoltageRegister(double voltage)
+        {
+            return (uint)Math.Round(voltage * 10, MidpointRounding.AwayFromZero);
+        }
+
+        // NB: Counts steps with an integer so that floating-point error cannot accumulate and skip the
+        // last voltage. The steps never pass last: if the range is not a whole number of increments,
+        // the search ends at the last step before it. Each voltage is rounded to the 0.1 V resolution
+        // of the port voltage.
+        protected static IEnumerable<double> SearchVoltages(double first, double last, double increment)
+        {
+            const double Tolerance = 1e-6;
+            var count = (int)Math.Floor((last - first) / increment + Tolerance);
+            for (int i = 0; i <= count; i++)
+            {
+                yield return Math.Round(first + i * increment, 1);
+            }
+        }
+
         protected virtual bool CheckLinkState(DeviceContext device)
         {
             var linkState = device.ReadRegister(PortController.LINKSTATE);
@@ -38,7 +62,7 @@ namespace OpenEphys.Onix1
 
         protected virtual bool ConfigurePortVoltageOverride(DeviceContext device, double voltage)
         {
-            device.WriteRegister(PortController.PORTVOLTAGE, (uint)(voltage * 10));
+            device.WriteRegister(PortController.PORTVOLTAGE, ToPortVoltageRegister(voltage));
             Thread.Sleep(500);
             return CheckLinkState(device);
         }
@@ -90,7 +114,7 @@ namespace OpenEphys.Onix1
                     var message = portVoltage.Requested.HasValue ?
                         $"Unable to acquire communication lock on {portString}. Confirm the headstage port is turned on." :
                         $"Unable to acquire communication lock on {portString}. Confirm the headstage port is turned on."
-                        + $"\n\nIf the problem persists, you may need to manually specify a PortVoltage greater than {PortVoltage.Applied} volts, the maximum automatic value for this device.";
+                        + $"\n\nIf the problem persists, you may need to manually specify a PortVoltage greater than {PortVoltage.Applied:0.0} volts, the last voltage tried by the automatic search for this device.";
 
                     dispose();
                     throw new InvalidOperationException(message);

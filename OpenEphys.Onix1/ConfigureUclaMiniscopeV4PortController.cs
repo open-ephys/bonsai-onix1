@@ -24,7 +24,7 @@ namespace OpenEphys.Onix1
             const int WaitUntilVoltageSettles = 400;
             device.WriteRegister(PortController.PORTVOLTAGE, 0);
             Thread.Sleep(WaitUntilVoltageSettles);
-            device.WriteRegister(PortController.PORTVOLTAGE, (uint)(10 * voltage));
+            device.WriteRegister(PortController.PORTVOLTAGE, ToPortVoltageRegister(voltage));
             Thread.Sleep(WaitUntilVoltageSettles);
         }
 
