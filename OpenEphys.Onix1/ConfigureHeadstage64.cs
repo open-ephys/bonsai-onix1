@@ -134,7 +134,7 @@ namespace OpenEphys.Onix1
         /// </para>
         /// </remarks>
         [Description("If defined, it will override automated voltage discovery and apply the specified voltage " +
-                     "to the headstage. Warning: this device requires 5.5V to 6.0V, measured at the headstage, " +
+                     "to the headstage. Warning: this device requires 5.0V to 5.5V, measured at the headstage, " +
                      "for proper operation. Supplying higher voltages may result in damage to the headstage.")]
         [Category(ConfigurationCategory)]
         [TypeConverter(typeof(PortVoltageConverter))]
