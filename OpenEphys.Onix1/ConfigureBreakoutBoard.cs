@@ -23,6 +23,14 @@ namespace OpenEphys.Onix1
     public class ConfigureBreakoutBoard : MultiDeviceFactory<OnixContextTask>
     {
         /// <summary>
+        /// Initializes a new instance of the <see cref="ConfigureBreakoutBoard"/> class.
+        /// </summary>
+        public ConfigureBreakoutBoard()
+        {
+            UpdateDeviceAddresses();
+        }
+
+        /// <summary>
         /// Gets or sets the heartbeat configuration.
         /// </summary>
         /// <remarks>
@@ -72,6 +80,16 @@ namespace OpenEphys.Onix1
         [Description("Specifies the configuration for the memory monitor device in the ONIX breakout board.")]
         [Category(DevicesCategory)]
         public ConfigureMemoryMonitor MemoryMonitor { get; set; } = new();
+
+        internal override void UpdateDeviceAddresses()
+        {
+            Heartbeat.DeviceAddress = 0;
+            ClockOutput.DeviceAddress = 5;
+            AnalogIO.DeviceAddress = 6;
+            DigitalIO.DeviceAddress = 7;
+            MemoryMonitor.DeviceAddress = 10;
+            HarpInput.DeviceAddress = 12;
+        }
 
         // NB: OnixContextTask is used even though inner devices are generic. This is Onix hardware and will never be anything else
         internal override IEnumerable<IDeviceConfiguration<OnixContextTask>> GetDevices()

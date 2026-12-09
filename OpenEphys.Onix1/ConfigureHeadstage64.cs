@@ -104,14 +104,19 @@ namespace OpenEphys.Onix1
             set
             {
                 port = value;
-                var offset = (uint)port << 8;
-                PortControl.DeviceAddress = (uint)port;
-                Rhd2164.DeviceAddress = offset + 0;
-                Bno055.DeviceAddress = offset + 1;
-                TS4231.DeviceAddress = offset + 2;
-                ElectricalStimulator.DeviceAddress = offset + 3;
-                OpticalStimulator.DeviceAddress = offset + 4;
+                UpdateDeviceAddresses();
             }
+        }
+
+        internal override void UpdateDeviceAddresses()
+        {
+            var offset = (uint)port << 8;
+            PortControl.DeviceAddress = (uint)port;
+            Rhd2164.DeviceAddress = offset + 0;
+            Bno055.DeviceAddress = offset + 1;
+            TS4231.DeviceAddress = offset + 2;
+            ElectricalStimulator.DeviceAddress = offset + 3;
+            OpticalStimulator.DeviceAddress = offset + 4;
         }
 
         /// <summary>

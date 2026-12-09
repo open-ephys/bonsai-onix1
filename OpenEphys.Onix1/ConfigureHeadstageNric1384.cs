@@ -69,11 +69,16 @@ namespace OpenEphys.Onix1
             set
             {
                 port = value;
-                var offset = (uint)port << 8;
-                PortControl.DeviceAddress = (uint)port;
-                Nric1384.DeviceAddress = offset + 0;
-                Bno055.DeviceAddress = offset + 1;
+                UpdateDeviceAddresses();
             }
+        }
+
+        internal override void UpdateDeviceAddresses()
+        {
+            var offset = (uint)port << 8;
+            PortControl.DeviceAddress = (uint)port;
+            Nric1384.DeviceAddress = offset + 0;
+            Bno055.DeviceAddress = offset + 1;
         }
 
         /// <summary>

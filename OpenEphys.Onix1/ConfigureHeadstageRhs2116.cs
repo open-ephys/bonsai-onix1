@@ -74,11 +74,16 @@ namespace OpenEphys.Onix1
             set
             {
                 port = value;
-                var offset = (uint)port << 8;
-                LinkController.DeviceAddress = (uint)port;
-                Rhs2116Pair.DeviceAddress = HeadstageRhs2116.GetRhs2116ADeviceAddress(offset);
-                StimulusTrigger.DeviceAddress = HeadstageRhs2116.GetRhs2116StimulusTriggerDeviceAddress(offset);
+                UpdateDeviceAddresses();
             }
+        }
+
+        internal override void UpdateDeviceAddresses()
+        {
+            var offset = (uint)port << 8;
+            LinkController.DeviceAddress = (uint)port;
+            Rhs2116Pair.DeviceAddress = HeadstageRhs2116.GetRhs2116ADeviceAddress(offset);
+            StimulusTrigger.DeviceAddress = HeadstageRhs2116.GetRhs2116StimulusTriggerDeviceAddress(offset);
         }
 
         /// <summary>

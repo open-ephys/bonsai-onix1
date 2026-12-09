@@ -95,13 +95,18 @@ namespace OpenEphys.Onix1
             set
             {
                 port = value;
-                var offset = (uint)port << 8;
-                PortControl.DeviceAddress = (uint)port;
-                NeuropixelsV1A.DeviceAddress = offset + 0;
-                NeuropixelsV1B.DeviceAddress = offset + 1;
-                Bno055.DeviceAddress = offset + 2;
-                TS4231.DeviceAddress = offset + 3;
+                UpdateDeviceAddresses();
             }
+        }
+
+        internal override void UpdateDeviceAddresses()
+        {
+            var offset = (uint)port << 8;
+            PortControl.DeviceAddress = (uint)port;
+            NeuropixelsV1A.DeviceAddress = offset + 0;
+            NeuropixelsV1B.DeviceAddress = offset + 1;
+            Bno055.DeviceAddress = offset + 2;
+            TS4231.DeviceAddress = offset + 3;
         }
 
         /// <summary>

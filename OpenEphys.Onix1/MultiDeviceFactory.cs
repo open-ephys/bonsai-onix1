@@ -1,5 +1,7 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 using Bonsai;
 
 namespace OpenEphys.Onix1
@@ -32,7 +34,7 @@ namespace OpenEphys.Onix1
     /// uses contravariance.
     /// </para>
     /// </remarks>
-    public abstract class MultiDeviceFactory<TContext> : DeviceFactory<TContext>, INamedElement where TContext : ContextTask
+    public abstract class MultiDeviceFactory<TContext> : DeviceFactory<TContext>, IDeviceFactory, INamedElement where TContext : ContextTask
     {
         const string BaseTypePrefix = "Configure";
         string _name;
@@ -78,6 +80,26 @@ namespace OpenEphys.Onix1
             }
         }
 
+        internal virtual void UpdateDeviceAddresses() { }
+
+        // NB: The name and address of each device are derived from the factory's settings. But a device
+        // property can be assigned a new device object, which arrives with whatever name and address it was
+        // given. Bonsai does this when it loads a workflow: it assigns each device element of the XML as a
+        // new object, whose saved name may be missing or out of date. So the factory derives the name and
+        // address of every device again whenever it hands its devices out: when it configures them, and when
+        // it lists them to others.
+        void UpdateDevices()
+        {
+            UpdateDeviceNames();
+            UpdateDeviceAddresses();
+        }
+
+        IEnumerable<IDeviceConfiguration> IDeviceFactory.GetDevices()
+        {
+            UpdateDevices();
+            return GetDevices().Cast<IDeviceConfiguration>();
+        }
+
         private protected virtual void PrepareDevices() { }
 
         /// <summary>
@@ -99,6 +121,7 @@ namespace OpenEphys.Onix1
                 throw new InvalidOperationException("A valid device group name must be specified.");
             }
 
+            UpdateDevices();
             PrepareDevices();
 
             var output = source;
