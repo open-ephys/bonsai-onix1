@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -101,6 +102,23 @@ namespace OpenEphys.Onix1.Tests
                 .ToArray();
             Assert.NotEmpty(saved);
             Assert.All(saved, device => Assert.Contains(device, GetDevices(factory)));
+        }
+
+        // The Bonsai editor's property grid shows only properties that are both browsable and design-time visible
+        [Theory]
+        [MemberData(nameof(FactoryTypes))]
+        public void GetProperties_EditorFilter_IncludesEveryDevice(Type type)
+        {
+            var editorFilter = new Attribute[] { BrowsableAttribute.Yes, DesignTimeVisibleAttribute.Yes };
+            var visible = TypeDescriptor.GetProperties(type, editorFilter).Cast<PropertyDescriptor>()
+                .Select(property => property.Name);
+            var devices = type.GetProperties()
+                .Where(property => typeof(IDeviceConfiguration).IsAssignableFrom(property.PropertyType))
+                .Select(property => property.Name)
+                .ToArray();
+
+            Assert.NotEmpty(devices);
+            Assert.All(devices, device => Assert.Contains(device, visible));
         }
 
         [Fact]

@@ -2,11 +2,6 @@
 {
     static class GenericHelper
     {
-        public static uint GetHubAddressFromDeviceAddress(uint deviceAddress)
-        {
-            return (deviceAddress & 0xFF00u);
-        }
-
         /// <summary>
         /// Gets 8-bit version components from a 16-bit version register value
         /// </summary>

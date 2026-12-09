@@ -26,7 +26,6 @@ namespace OpenEphys.Onix1
         public ConfigureAnalogIO()
             : base(typeof(AnalogIO))
         {
-            DeviceAddress = 6;
         }
 
         /// <summary>

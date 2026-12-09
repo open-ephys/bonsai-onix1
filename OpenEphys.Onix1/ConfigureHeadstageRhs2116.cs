@@ -44,7 +44,7 @@ namespace OpenEphys.Onix1
         /// <summary>
         /// Gets or sets the Rhs2116Pair configuration.
         /// </summary>
-        [Category(ConfigurationCategory)]
+        [Category(DevicesCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         public ConfigureRhs2116Pair Rhs2116Pair
         {
@@ -55,7 +55,7 @@ namespace OpenEphys.Onix1
         /// <summary>
         /// Gets or sets the Stimulus Trigger configuration.
         /// </summary>
-        [Category(ConfigurationCategory)]
+        [Category(DevicesCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         public ConfigureRhs2116Trigger StimulusTrigger
         {
@@ -93,7 +93,11 @@ namespace OpenEphys.Onix1
             var offset = (uint)port << 8;
             LinkController.DeviceAddress = (uint)port;
             Rhs2116Pair.DeviceAddress = HeadstageRhs2116.GetRhs2116ADeviceAddress(offset);
+            Rhs2116Pair.Rhs2116AAddress = HeadstageRhs2116.GetRhs2116ADeviceAddress(offset);
+            Rhs2116Pair.Rhs2116BAddress = HeadstageRhs2116.GetRhs2116BDeviceAddress(offset);
             StimulusTrigger.DeviceAddress = HeadstageRhs2116.GetRhs2116StimulusTriggerDeviceAddress(offset);
+            StimulusTrigger.Rhs2116AAddress = HeadstageRhs2116.GetRhs2116ADeviceAddress(offset);
+            StimulusTrigger.Rhs2116BAddress = HeadstageRhs2116.GetRhs2116BDeviceAddress(offset);
         }
 
         /// <summary>
