@@ -85,18 +85,18 @@ namespace OpenEphys.Onix1.Design
             // NB: with the hardware spike filter off, the spike stream is wideband.
             if (configuration.SpikeFilter)
             {
-                bands.Add(new("Spike", "300 Hz to 9 kHz", spikeRate, RawSpike, ScaleSpike));
+                bands.Add(new("AP", "300 Hz to 10 kHz (HW filt.)", spikeRate, RawSpike, ScaleSpike));
             }
             else
             {
-                bands.Add(new("Wideband", "0.2 Hz to 9 kHz", spikeRate, RawSpike, ScaleSpike,
-                    AcDescription: "1 Hz to 9 kHz",
+                bands.Add(new("Wideband", "0.3 Hz to 10 kHz", spikeRate, RawSpike, ScaleSpike,
+                    AcDescription: "1 Hz to 10 kHz",
                     AcTransform: counts => AcCouple(ScaleSpike(counts), spikeRate)));
                 bands.Add(new("Spike", SpikeDetection.BandDescription, spikeRate, RawSpike,
                     counts => SpikeDetection.SpikeBand(ScaleSpike(counts), spikeRate)));
             }
 
-            bands.Add(new("LFP", "0.2 Hz to 500 Hz", lfpRate, RawLfp, ScaleLfp,
+            bands.Add(new("LFP", "0.5 Hz to 500 Hz", lfpRate, RawLfp, ScaleLfp,
                 AcDescription: "1 Hz to 500 Hz",
                 AcTransform: counts => AcCouple(ScaleLfp(counts), lfpRate)));
 
