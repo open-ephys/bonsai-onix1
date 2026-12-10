@@ -29,6 +29,8 @@ namespace OpenEphys.Onix1
     {
         PortName port;
         readonly ConfigureHeadstageNric1384PortController PortControl = new();
+        ConfigureNric1384 nric1384 = new();
+        ConfigureBno055 bno055 = new();
 
         /// <summary>
         /// Initialize a new instance of a <see cref="ConfigureHeadstageNric1384"/> class.
@@ -45,7 +47,11 @@ namespace OpenEphys.Onix1
         [Category(DevicesCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for the Nric1384 bioacquisition device.")]
-        public ConfigureNric1384 Nric1384 { get; set; } = new();
+        public ConfigureNric1384 Nric1384
+        {
+            get => nric1384;
+            set => SetDevice(ref nric1384, value);
+        }
 
         /// <summary>
         /// Gets or sets the BNO055 9-axis inertial measurement unit configuration.
@@ -53,7 +59,11 @@ namespace OpenEphys.Onix1
         [Category(DevicesCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for the Bno055 device.")]
-        public ConfigureBno055 Bno055 { get; set; } = new();
+        public ConfigureBno055 Bno055
+        {
+            get => bno055;
+            set => SetDevice(ref bno055, value);
+        }
 
         /// <summary>
         /// Gets or sets the port.

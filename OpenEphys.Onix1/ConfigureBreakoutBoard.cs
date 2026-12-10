@@ -22,6 +22,13 @@ namespace OpenEphys.Onix1
     [Description("Configures an ONIX breakout board.")]
     public class ConfigureBreakoutBoard : MultiDeviceFactory<OnixContextTask>
     {
+        ConfigurePersistentHeartbeat heartbeat = new() { BeatsPerSecond = 100 };
+        ConfigureAnalogIO analogIO = new();
+        ConfigureDigitalIO digitalIO = new();
+        ConfigureOutputClock clockOutput = new();
+        ConfigureHarpSyncInput harpInput = new();
+        ConfigureMemoryMonitor memoryMonitor = new();
+
         /// <summary>
         /// Initializes a new instance of the <see cref="ConfigureBreakoutBoard"/> class.
         /// </summary>
@@ -39,7 +46,11 @@ namespace OpenEphys.Onix1
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for the heartbeat device in the ONIX breakout board.")]
         [Category(DevicesCategory)]
-        public ConfigurePersistentHeartbeat Heartbeat { get; set; } = new ConfigurePersistentHeartbeat { BeatsPerSecond = 100 };
+        public ConfigurePersistentHeartbeat Heartbeat
+        {
+            get => heartbeat;
+            set => SetDevice(ref heartbeat, value);
+        }
 
         /// <summary>
         /// Gets or sets the breakout board's analog IO configuration.
@@ -47,7 +58,11 @@ namespace OpenEphys.Onix1
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for the analog IO device in the ONIX breakout board.")]
         [Category(DevicesCategory)]
-        public ConfigureAnalogIO AnalogIO { get; set; } = new();
+        public ConfigureAnalogIO AnalogIO
+        {
+            get => analogIO;
+            set => SetDevice(ref analogIO, value);
+        }
 
         /// <summary>
         /// Gets or sets the breakout board's digital IO configuration.
@@ -55,7 +70,11 @@ namespace OpenEphys.Onix1
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for the digital IO device in the ONIX breakout board.")]
         [Category(DevicesCategory)]
-        public ConfigureDigitalIO DigitalIO { get; set; } = new();
+        public ConfigureDigitalIO DigitalIO
+        {
+            get => digitalIO;
+            set => SetDevice(ref digitalIO, value);
+        }
 
         /// <summary>
         /// Gets or sets the breakout board's output clock configuration.
@@ -63,7 +82,11 @@ namespace OpenEphys.Onix1
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for the clock output in the ONIX breakout board.")]
         [Category(DevicesCategory)]
-        public ConfigureOutputClock ClockOutput { get; set; } = new();
+        public ConfigureOutputClock ClockOutput
+        {
+            get => clockOutput;
+            set => SetDevice(ref clockOutput, value);
+        }
 
         /// <summary>
         /// Gets or sets the the Harp synchronization input configuration.
@@ -71,7 +94,11 @@ namespace OpenEphys.Onix1
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for the Harp synchronization input on the ONIX breakout board.")]
         [Category(DevicesCategory)]
-        public ConfigureHarpSyncInput HarpInput { get; set; } = new();
+        public ConfigureHarpSyncInput HarpInput
+        {
+            get => harpInput;
+            set => SetDevice(ref harpInput, value);
+        }
 
         /// <summary>
         /// Gets or sets the hardware memory monitor configuration.
@@ -79,7 +106,11 @@ namespace OpenEphys.Onix1
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for the memory monitor device in the ONIX breakout board.")]
         [Category(DevicesCategory)]
-        public ConfigureMemoryMonitor MemoryMonitor { get; set; } = new();
+        public ConfigureMemoryMonitor MemoryMonitor
+        {
+            get => memoryMonitor;
+            set => SetDevice(ref memoryMonitor, value);
+        }
 
         internal override void UpdateDeviceAddresses()
         {

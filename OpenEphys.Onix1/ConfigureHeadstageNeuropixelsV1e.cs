@@ -36,6 +36,9 @@ namespace OpenEphys.Onix1
         PortName port;
         readonly ConfigureNeuropixelsV1ePortController PortControl = new();
         readonly ConfigureHeadstageNeuropixelsV1eDS90UB9x Serdes = new();
+        ConfigureNeuropixelsV1PsbDecoder neuropixelsV1 = new();
+        ConfigurePolledBno055 bno055 =
+            new() { AxisMap = Bno055AxisMap.YZX, AxisSign = Bno055AxisSign.MirrorX | Bno055AxisSign.MirrorZ };
 
         /// <summary>
         /// Initializes a new instance of the <see cref="ConfigureHeadstageNeuropixelsV1e"/> class.
@@ -52,7 +55,11 @@ namespace OpenEphys.Onix1
         [Category(DevicesCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for the Neuropixels V1.")]
-        public ConfigureNeuropixelsV1PsbDecoder NeuropixelsV1 { get; set; } = new();
+        public ConfigureNeuropixelsV1PsbDecoder NeuropixelsV1
+        {
+            get => neuropixelsV1;
+            set => SetDevice(ref neuropixelsV1, value);
+        }
 
         /// <summary>
         /// Gets or sets the Bno055 9-axis inertial measurement unit configuration.
@@ -60,8 +67,11 @@ namespace OpenEphys.Onix1
         [Category(DevicesCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for the Bno055 device.")]
-        public ConfigurePolledBno055 Bno055 { get; set; } =
-            new ConfigurePolledBno055 { AxisMap = Bno055AxisMap.YZX, AxisSign = Bno055AxisSign.MirrorX | Bno055AxisSign.MirrorZ };
+        public ConfigurePolledBno055 Bno055
+        {
+            get => bno055;
+            set => SetDevice(ref bno055, value);
+        }
 
         /// <summary>
         /// Gets or sets the port.

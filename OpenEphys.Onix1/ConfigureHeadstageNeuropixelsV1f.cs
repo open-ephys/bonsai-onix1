@@ -30,6 +30,10 @@ namespace OpenEphys.Onix1
     {
         PortName port;
         readonly ConfigureNeuropixels1fHeadstageLinkController PortControl = new();
+        ConfigureNeuropixelsV1f neuropixelsV1A = new();
+        ConfigureNeuropixelsV1f neuropixelsV1B = new();
+        ConfigureBno055 bno055 = new();
+        ConfigureTS4231V1 ts4231 = new();
 
         /// <summary>
         /// Initializes a new instance of the <see cref="ConfigureHeadstageNeuropixelsV1f"/> class.
@@ -46,7 +50,11 @@ namespace OpenEphys.Onix1
         [Category(DevicesCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for the NeuropixelsV1 in connector A.")]
-        public ConfigureNeuropixelsV1f NeuropixelsV1A { get; set; } = new();
+        public ConfigureNeuropixelsV1f NeuropixelsV1A
+        {
+            get => neuropixelsV1A;
+            set => SetDevice(ref neuropixelsV1A, value);
+        }
 
         /// <summary>
         /// Gets or sets the NeuropixelsV1 probe B configuration.
@@ -54,7 +62,11 @@ namespace OpenEphys.Onix1
         [Category(DevicesCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for the NeuropixelsV1 in connector B.")]
-        public ConfigureNeuropixelsV1f NeuropixelsV1B { get; set; } = new();
+        public ConfigureNeuropixelsV1f NeuropixelsV1B
+        {
+            get => neuropixelsV1B;
+            set => SetDevice(ref neuropixelsV1B, value);
+        }
 
         /// <summary>
         /// Gets or sets the Bno055 9-axis inertial measurement unit configuration.
@@ -62,7 +74,11 @@ namespace OpenEphys.Onix1
         [Category(DevicesCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for the Bno055 device.")]
-        public ConfigureBno055 Bno055 { get; set; } = new();
+        public ConfigureBno055 Bno055
+        {
+            get => bno055;
+            set => SetDevice(ref bno055, value);
+        }
 
         /// <summary>
         /// Gets or sets the SteamVR V1 basestation 3D tracking array configuration.
@@ -70,7 +86,11 @@ namespace OpenEphys.Onix1
         [Category(DevicesCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for the TS4231 device in the headstage-64.")]
-        public ConfigureTS4231V1 TS4231 { get; set; } = new();
+        public ConfigureTS4231V1 TS4231
+        {
+            get => ts4231;
+            set => SetDevice(ref ts4231, value);
+        }
 
         internal override void UpdateDeviceNames()
         {

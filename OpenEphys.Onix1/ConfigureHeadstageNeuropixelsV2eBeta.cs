@@ -36,6 +36,10 @@ namespace OpenEphys.Onix1
         PortName port;
         readonly ConfigureHeadstageNeuropixelsV2eBetaPortController PortControl = new();
         readonly ConfigureHeadstageNeuropixelsV2eBetaDS90UB9x Serdes = new();
+        ConfigureNeuropixelsV2BetaPsbDecoder neuropixelsV2A = new();
+        ConfigureNeuropixelsV2BetaPsbDecoder neuropixelsV2B = new();
+        ConfigurePolledBno055 bno055 =
+            new() { AxisMap = Bno055AxisMap.YZX, AxisSign = Bno055AxisSign.MirrorX | Bno055AxisSign.MirrorY };
 
         /// <summary>
         /// Initializes a new instance of the <see cref="ConfigureHeadstageNeuropixelsV2eBeta"/> class.
@@ -52,7 +56,11 @@ namespace OpenEphys.Onix1
         [Category(DevicesCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for NeuropixelsV2-Beta probe A.")]
-        public ConfigureNeuropixelsV2BetaPsbDecoder NeuropixelsV2A { get; set; } = new();
+        public ConfigureNeuropixelsV2BetaPsbDecoder NeuropixelsV2A
+        {
+            get => neuropixelsV2A;
+            set => SetDevice(ref neuropixelsV2A, value);
+        }
 
         /// <summary>
         /// Gets or sets the NeuropixelsV2-Beta probe B configuration.
@@ -60,7 +68,11 @@ namespace OpenEphys.Onix1
         [Category(DevicesCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for NeuropixelsV2-Beta probe B.")]
-        public ConfigureNeuropixelsV2BetaPsbDecoder NeuropixelsV2B { get; set; } = new();
+        public ConfigureNeuropixelsV2BetaPsbDecoder NeuropixelsV2B
+        {
+            get => neuropixelsV2B;
+            set => SetDevice(ref neuropixelsV2B, value);
+        }
 
         /// <summary>
         /// Gets or sets the Bno055 9-axis inertial measurement unit configuration.
@@ -68,8 +80,11 @@ namespace OpenEphys.Onix1
         [Category(DevicesCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for the Bno055 device.")]
-        public ConfigurePolledBno055 Bno055 { get; set; } =
-            new ConfigurePolledBno055 { AxisMap = Bno055AxisMap.YZX, AxisSign = Bno055AxisSign.MirrorX | Bno055AxisSign.MirrorY };
+        public ConfigurePolledBno055 Bno055
+        {
+            get => bno055;
+            set => SetDevice(ref bno055, value);
+        }
 
         /// <summary>
         /// Gets or sets the port.

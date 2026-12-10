@@ -30,6 +30,11 @@ namespace OpenEphys.Onix1
     {
         PortName port;
         readonly ConfigureHeadstage64PortController PortControl = new();
+        ConfigureRhd2164 rhd2164 = new();
+        ConfigureBno055 bno055 = new();
+        ConfigureTS4231V1 ts4231 = new();
+        ConfigureHeadstage64ElectricalStimulator electricalStimulator = new();
+        ConfigureHeadstage64OpticalStimulator opticalStimulator = new();
 
         /// <summary>
         /// Initializes a new instance of the <see cref="ConfigureHeadstage64"/> class.
@@ -51,7 +56,11 @@ namespace OpenEphys.Onix1
         [Category(DevicesCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for the Rhd2164 device in the headstage-64.")]
-        public ConfigureRhd2164 Rhd2164 { get; set; } = new();
+        public ConfigureRhd2164 Rhd2164
+        {
+            get => rhd2164;
+            set => SetDevice(ref rhd2164, value);
+        }
 
         /// <summary>
         /// Gets or sets the Bno055 9-axis inertial measurement unit configuration.
@@ -59,7 +68,11 @@ namespace OpenEphys.Onix1
         [Category(DevicesCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for the Bno055 device in the headstage-64.")]
-        public ConfigureBno055 Bno055 { get; set; } = new();
+        public ConfigureBno055 Bno055
+        {
+            get => bno055;
+            set => SetDevice(ref bno055, value);
+        }
 
         /// <summary>
         /// Gets or sets the SteamVR V1 basestation 3D tracking array configuration.
@@ -67,7 +80,11 @@ namespace OpenEphys.Onix1
         [Category(DevicesCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for the TS4231 device in the headstage-64.")]
-        public ConfigureTS4231V1 TS4231 { get; set; } = new();
+        public ConfigureTS4231V1 TS4231
+        {
+            get => ts4231;
+            set => SetDevice(ref ts4231, value);
+        }
 
         /// <summary>
         /// Gets or sets onboard electrical stimulator configuration.
@@ -77,7 +94,11 @@ namespace OpenEphys.Onix1
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for the ElectricalStimulator device in the headstage-64.")]
         [Editor("OpenEphys.Onix1.Design.Headstage64ElectricalStimulatorUITypeEditor, OpenEphys.Onix1.Design", typeof(UITypeEditor))]
-        public ConfigureHeadstage64ElectricalStimulator ElectricalStimulator { get; set; } = new();
+        public ConfigureHeadstage64ElectricalStimulator ElectricalStimulator
+        {
+            get => electricalStimulator;
+            set => SetDevice(ref electricalStimulator, value);
+        }
 
         /// <summary>
         /// Gets or sets onboard optical stimulator configuration.
@@ -87,7 +108,11 @@ namespace OpenEphys.Onix1
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for the OpticalStimulator device in the headstage-64.")]
         [Editor("OpenEphys.Onix1.Design.Headstage64OpticalStimulatorUITypeEditor, OpenEphys.Onix1.Design", typeof(UITypeEditor))]
-        public ConfigureHeadstage64OpticalStimulator OpticalStimulator { get; set; } = new();
+        public ConfigureHeadstage64OpticalStimulator OpticalStimulator
+        {
+            get => opticalStimulator;
+            set => SetDevice(ref opticalStimulator, value);
+        }
 
         /// <summary>
         /// Gets or sets the port.

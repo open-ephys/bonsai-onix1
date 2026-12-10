@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Reactive.Linq;
 using System.Text.RegularExpressions;
 using System.Xml.Serialization;
 using Xunit;
@@ -105,29 +104,23 @@ namespace OpenEphys.Onix1.Tests
         }
 
         [Fact]
-        public void GetDevices_DeviceAssignedAfterNameAndPort_NamesAndAddressesIt()
+        public void SetDevice_AfterNameAndPort_NamesAndAddressesIt()
         {
             var headstage = new ConfigureHeadstageNeuropixelsV2e { Port = PortName.PortB };
             var probe = new ConfigureNeuropixelsV2PsbDecoder { DeviceName = "Edited", DeviceAddress = 4095 };
-            headstage.NeuropixelsV2B = probe;
 
-            ((IDeviceFactory)headstage).GetDevices();
+            headstage.NeuropixelsV2B = probe;
 
             Assert.Equal("HeadstageNeuropixelsV2e/NeuropixelsV2B", probe.DeviceName);
             Assert.Equal(((uint)PortName.PortB << 8) + 1, probe.DeviceAddress);
         }
 
         [Fact]
-        public void Process_DeviceAssignedAfterNameAndPort_NamesAndAddressesIt()
+        public void SetDevice_Null_Throws()
         {
-            var headstage = new ConfigureHeadstageNeuropixelsV2e { Port = PortName.PortB };
-            var probe = new ConfigureNeuropixelsV2PsbDecoder { DeviceName = "Edited", DeviceAddress = 4095 };
-            headstage.NeuropixelsV2B = probe;
+            var headstage = new ConfigureHeadstageNeuropixelsV2e();
 
-            headstage.Process(Observable.Never<OnixContextTask>());
-
-            Assert.Equal("HeadstageNeuropixelsV2e/NeuropixelsV2B", probe.DeviceName);
-            Assert.Equal(((uint)PortName.PortB << 8) + 1, probe.DeviceAddress);
+            Assert.Throws<ArgumentNullException>(() => headstage.NeuropixelsV2B = null);
         }
     }
 }

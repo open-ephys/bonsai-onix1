@@ -29,6 +29,8 @@ namespace OpenEphys.Onix1
     {
         PortName port;
         readonly ConfigureHeadstageRhs2116LinkController LinkController = new();
+        ConfigureRhs2116Pair rhs2116Pair = new();
+        ConfigureRhs2116Trigger stimulusTrigger = new();
 
         /// <summary>
         /// Initializes a new instance of the <see cref="ConfigureHeadstageRhs2116"/> class.
@@ -44,14 +46,22 @@ namespace OpenEphys.Onix1
         /// </summary>
         [Category(ConfigurationCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
-        public ConfigureRhs2116Pair Rhs2116Pair { get; set; } = new();
+        public ConfigureRhs2116Pair Rhs2116Pair
+        {
+            get => rhs2116Pair;
+            set => SetDevice(ref rhs2116Pair, value);
+        }
 
         /// <summary>
         /// Gets or sets the Stimulus Trigger configuration.
         /// </summary>
         [Category(ConfigurationCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
-        public ConfigureRhs2116Trigger StimulusTrigger { get; set; } = new();
+        public ConfigureRhs2116Trigger StimulusTrigger
+        {
+            get => stimulusTrigger;
+            set => SetDevice(ref stimulusTrigger, value);
+        }
 
         internal override void UpdateDeviceNames()
         {

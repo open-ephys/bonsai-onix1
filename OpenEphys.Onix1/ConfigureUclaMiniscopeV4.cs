@@ -25,6 +25,9 @@ namespace OpenEphys.Onix1
         PortName port;
         readonly ConfigureUclaMiniscopeV4PortController PortControl = new();
         readonly ConfigureUclaMiniscopeV4DS90UB9x Serdes = new();
+        ConfigureUclaMiniscopeV4Camera camera = new();
+        ConfigurePolledBno055 bno055 =
+            new() { AxisMap = Bno055AxisMap.ZYX, AxisSign = Bno055AxisSign.MirrorZ };
 
         /// <summary>
         /// Initialize a new instance of a <see cref="ConfigureUclaMiniscopeV4"/> class.
@@ -40,7 +43,11 @@ namespace OpenEphys.Onix1
         /// </summary>
         [Category(DevicesCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
-        public ConfigureUclaMiniscopeV4Camera Camera { get; set; } = new();
+        public ConfigureUclaMiniscopeV4Camera Camera
+        {
+            get => camera;
+            set => SetDevice(ref camera, value);
+        }
 
         /// <summary>
         /// Gets or sets the Bno055 9-axis inertial measurement unit configuration.
@@ -48,8 +55,11 @@ namespace OpenEphys.Onix1
         [Category(DevicesCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for the Bno055 device.")]
-        public ConfigurePolledBno055 Bno055 { get; set; } =
-            new ConfigurePolledBno055 { AxisMap = Bno055AxisMap.ZYX, AxisSign = Bno055AxisSign.MirrorZ };
+        public ConfigurePolledBno055 Bno055
+        {
+            get => bno055;
+            set => SetDevice(ref bno055, value);
+        }
 
         /// <summary>
         /// Gets or sets the port.
