@@ -125,8 +125,8 @@ namespace OpenEphys.Onix1
 
             protected override bool ConfigurePortVoltage(DeviceContext device, out double voltage)
             {
-                const double MinVoltage = 3.3;
-                const double MaxVoltage = 4.4;
+                const double MinVoltage = 3.6;
+                const double MaxVoltage = 4.8;
                 const double VoltageOffset = 2.0;
                 const double VoltageIncrement = 0.2;
 
