@@ -17,7 +17,6 @@ namespace OpenEphys.Onix1
     /// <c>DeviceName</c>. This device is configured only as part of a <see cref="ConfigureHeadstageRhs2116"/>,
     /// which determines the Rhs2116 devices it triggers.
     /// </remarks>
-    [Editor("OpenEphys.Onix1.Design.Rhs2116StimulusSequenceEditor, OpenEphys.Onix1.Design", typeof(ComponentEditor))]
     public class ConfigureRhs2116Trigger : SingleDeviceFactory<ContextTask>
     {
         readonly BehaviorSubject<Rhs2116StimulusSequencePair> stimulusSequence = new(new Rhs2116StimulusSequencePair());
