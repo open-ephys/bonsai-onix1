@@ -357,6 +357,8 @@ namespace OpenEphys.Onix1.Design
                 ImGui.Separator();
                 DrawSurveySection();
                 ImGui.Separator();
+                DrawRulersSection();
+                ImGui.Separator();
                 DrawContactInfo();
             }
             HandleKeyboardShortcuts();

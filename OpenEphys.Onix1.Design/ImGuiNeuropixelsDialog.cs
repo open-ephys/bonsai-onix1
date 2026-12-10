@@ -811,7 +811,7 @@ namespace OpenEphys.Onix1.Design
             ImGui.BeginDisabled(bankSelectMode);
             DrawProbeSpecificChannelControls();
             ImGui.Separator();
-            ImGui.Text("Electrode Selection");
+            ImGui.Text("Channel Mapping");
             ImGui.Spacing();
             DrawEnablePinButtons();
             ImGui.EndDisabled();
@@ -1120,6 +1120,22 @@ namespace OpenEphys.Onix1.Design
 
         #endregion
 
+        #region Rulers
+
+        protected void DrawRulersSection()
+        {
+            ImGui.Spacing();
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted("Rulers");
+            ImGui.SameLine();
+            ImGuiRulerControls.DrawToggle(selector, "Add");
+            ImGui.SameLine();
+            ImGuiRulerControls.DrawClear(selector);
+            ImGui.Spacing();
+        }
+
+        #endregion
+
         #region Contact info
 
 
@@ -1140,14 +1156,6 @@ namespace OpenEphys.Onix1.Design
 
             ImGui.Spacing();
             ImGui.Text("Contact Info");
-            ImGui.Spacing();
-
-            ImGui.AlignTextToFramePadding();
-            ImGui.TextUnformatted("Rulers");
-            ImGui.SameLine();
-            ImGuiRulerControls.DrawToggle(selector, "Add");
-            ImGui.SameLine();
-            ImGuiRulerControls.DrawClear(selector);
             ImGui.Spacing();
 
             if (sel.Count == 0) { ImGui.TextDisabled("No contacts selected."); return; }
