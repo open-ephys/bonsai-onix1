@@ -29,6 +29,8 @@ namespace OpenEphys.Onix1
     {
         PortName port;
         readonly ConfigureHeadstageRhs2116LinkController LinkController = new();
+        ConfigureRhs2116Pair rhs2116Pair = new();
+        ConfigureRhs2116Trigger stimulusTrigger = new();
 
         /// <summary>
         /// Initializes a new instance of the <see cref="ConfigureHeadstageRhs2116"/> class.
@@ -42,16 +44,24 @@ namespace OpenEphys.Onix1
         /// <summary>
         /// Gets or sets the Rhs2116Pair configuration.
         /// </summary>
-        [Category(ConfigurationCategory)]
+        [Category(DevicesCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
-        public ConfigureRhs2116Pair Rhs2116Pair { get; set; } = new();
+        public ConfigureRhs2116Pair Rhs2116Pair
+        {
+            get => rhs2116Pair;
+            set => SetDevice(ref rhs2116Pair, value);
+        }
 
         /// <summary>
         /// Gets or sets the Stimulus Trigger configuration.
         /// </summary>
-        [Category(ConfigurationCategory)]
+        [Category(DevicesCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
-        public ConfigureRhs2116Trigger StimulusTrigger { get; set; } = new();
+        public ConfigureRhs2116Trigger StimulusTrigger
+        {
+            get => stimulusTrigger;
+            set => SetDevice(ref stimulusTrigger, value);
+        }
 
         internal override void UpdateDeviceNames()
         {
@@ -74,11 +84,20 @@ namespace OpenEphys.Onix1
             set
             {
                 port = value;
-                var offset = (uint)port << 8;
-                LinkController.DeviceAddress = (uint)port;
-                Rhs2116Pair.DeviceAddress = HeadstageRhs2116.GetRhs2116ADeviceAddress(offset);
-                StimulusTrigger.DeviceAddress = HeadstageRhs2116.GetRhs2116StimulusTriggerDeviceAddress(offset);
+                UpdateDeviceAddresses();
             }
+        }
+
+        internal override void UpdateDeviceAddresses()
+        {
+            var offset = (uint)port << 8;
+            LinkController.DeviceAddress = (uint)port;
+            Rhs2116Pair.DeviceAddress = HeadstageRhs2116.GetRhs2116ADeviceAddress(offset);
+            Rhs2116Pair.Rhs2116AAddress = HeadstageRhs2116.GetRhs2116ADeviceAddress(offset);
+            Rhs2116Pair.Rhs2116BAddress = HeadstageRhs2116.GetRhs2116BDeviceAddress(offset);
+            StimulusTrigger.DeviceAddress = HeadstageRhs2116.GetRhs2116StimulusTriggerDeviceAddress(offset);
+            StimulusTrigger.Rhs2116AAddress = HeadstageRhs2116.GetRhs2116ADeviceAddress(offset);
+            StimulusTrigger.Rhs2116BAddress = HeadstageRhs2116.GetRhs2116BDeviceAddress(offset);
         }
 
         /// <summary>

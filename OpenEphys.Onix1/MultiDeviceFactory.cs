@@ -78,6 +78,20 @@ namespace OpenEphys.Onix1
             }
         }
 
+        internal virtual void UpdateDeviceAddresses() { }
+
+        // NB: The name and address of each device are derived from the factory's settings, but a device
+        // object assigned to the factory arrives with whatever name and address it was given. Bonsai does
+        // this when it loads a workflow: it reads each device element of the XML into a new object, saved
+        // name and address included, which may be missing or out of date, and then assigns that object to
+        // the device property. So the setter of every device property derives them again.
+        private protected void SetDevice<TDevice>(ref TDevice device, TDevice value) where TDevice : class
+        {
+            device = value ?? throw new ArgumentNullException(nameof(value));
+            UpdateDeviceNames();
+            UpdateDeviceAddresses();
+        }
+
         private protected virtual void PrepareDevices() { }
 
         /// <summary>

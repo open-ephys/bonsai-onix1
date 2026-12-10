@@ -10,7 +10,8 @@ namespace OpenEphys.Onix1
     /// </summary>
     /// <remarks>
     /// This configuration operator can be linked to a data IO operator, such as <see cref="Rhs2116Data"/>,
-    /// using a shared <c>DeviceName</c>.
+    /// using a shared <c>DeviceName</c>. This device is configured only as part of a <see
+    /// cref="ConfigureHeadstageRhs2116"/>, which determines the Rhs2116 devices that make up the pair.
     /// </remarks>
     public class ConfigureRhs2116Pair : SingleDeviceFactory<ContextTask>
     {
@@ -18,13 +19,20 @@ namespace OpenEphys.Onix1
         readonly BehaviorSubject<Rhs2116AnalogLowCutoff> analogLowCutoffRecovery = new(Rhs2116AnalogLowCutoff.Low250Hz);
         readonly BehaviorSubject<Rhs2116AnalogHighCutoff> analogHighCutoff = new(Rhs2116AnalogHighCutoff.High10000Hz);
 
+        // NB: Internal, so that Bonsai does not offer in the toolbox. The pair has no meaning outside the headstage it belongs to.
+
         /// <summary>
         /// Initializes a new instance of the <see cref="ConfigureRhs2116Pair"/> class.
         /// </summary>
-        public ConfigureRhs2116Pair()
+        internal ConfigureRhs2116Pair()
             : base(typeof(Rhs2116Pair))
         {
         }
+
+        // NB: The addresses of the two Rhs2116 chips that make up the pair, set by the headstage it belongs to
+        internal uint? Rhs2116AAddress { get; set; }
+
+        internal uint? Rhs2116BAddress { get; set; }
 
         /// <summary>
         /// Gets or sets the device enable state.
@@ -108,11 +116,20 @@ namespace OpenEphys.Onix1
             var dspCutoff = DspCutoff;
             var deviceName = DeviceName;
             var deviceAddress = DeviceAddress;
+            var rhs2116AAddress = Rhs2116AAddress;
+            var rhs2116BAddress = Rhs2116BAddress;
+
+            if (!rhs2116AAddress.HasValue || !rhs2116BAddress.HasValue)
+            {
+                throw new InvalidOperationException(
+                    $"An {nameof(ConfigureRhs2116Pair)} must belong to a {nameof(ConfigureHeadstageRhs2116)}, " +
+                    "which determines the Rhs2116 devices that make up the pair.");
+            }
 
             return source.ConfigureAndLatchDevice((context, observer) =>
             {
-                var rhs2116A = context.GetDeviceContext(deviceAddress + Rhs2116Pair.Rhs2116AAddressOffset, typeof(Rhs2116));
-                var rhs2116B = context.GetDeviceContext(deviceAddress + Rhs2116Pair.Rhs2116BAddressOffset, typeof(Rhs2116));
+                var rhs2116A = context.GetDeviceContext(rhs2116AAddress.Value, typeof(Rhs2116));
+                var rhs2116B = context.GetDeviceContext(rhs2116BAddress.Value, typeof(Rhs2116));
 
                 static void ConfigureChip(DeviceContext device, bool enable, Rhs2116DspCutoff dspCutoff)
                 {
@@ -201,10 +218,6 @@ namespace OpenEphys.Onix1
 
     static class Rhs2116Pair
     {
-
-        public const int Rhs2116AAddressOffset = 0;
-        public const int Rhs2116BAddressOffset = 1;
-
         public const int ChannelsPerChip = 16;
         public const int TotalChannels = 32;
 

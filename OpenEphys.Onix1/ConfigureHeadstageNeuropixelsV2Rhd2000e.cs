@@ -45,6 +45,10 @@ namespace OpenEphys.Onix1
         PortName port;
         readonly ConfigureHeadstageNeuropixelsV2Rhd2000ePortController PortControl = new();
         readonly ConfigureHeadstageNeuropixelsV2Rhd2000eDS90UB9x Serdes = new();
+        ConfigureNeuropixelsV2PsbDecoder neuropixelsV2 = new();
+        ConfigureRhd2000PsbDecoderWithMax41400 rhd2000 = new();
+        ConfigurePolledBno055 bno055 =
+            new() { AxisMap = Bno055AxisMap.YZX, AxisSign = Bno055AxisSign.MirrorX | Bno055AxisSign.MirrorY };
 
         /// <summary>
         /// Initializes a new instance of the <see cref="ConfigureHeadstageNeuropixelsV2Rhd2000e"/> class.
@@ -61,7 +65,11 @@ namespace OpenEphys.Onix1
         [Category(DevicesCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for the Neuropixels V2.")]
-        public ConfigureNeuropixelsV2PsbDecoder NeuropixelsV2 { get; set; } = new();
+        public ConfigureNeuropixelsV2PsbDecoder NeuropixelsV2
+        {
+            get => neuropixelsV2;
+            set => SetDevice(ref neuropixelsV2, value);
+        }
 
         /// <summary>
         /// Gets or sets the Rhd2000 configuration.
@@ -69,7 +77,11 @@ namespace OpenEphys.Onix1
         [Category(DevicesCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for the Rhd2000 device.")]
-        public ConfigureRhd2000PsbDecoderWithMax41400 Rhd2000 { get; set; } = new();
+        public ConfigureRhd2000PsbDecoderWithMax41400 Rhd2000
+        {
+            get => rhd2000;
+            set => SetDevice(ref rhd2000, value);
+        }
 
         /// <summary>
         /// Gets or sets the Bno055 9-axis inertial measurement unit configuration.
@@ -77,8 +89,11 @@ namespace OpenEphys.Onix1
         [Category(DevicesCategory)]
         [TypeConverter(typeof(SingleDeviceFactoryConverter))]
         [Description("Specifies the configuration for the Bno055 device.")]
-        public ConfigurePolledBno055 Bno055 { get; set; } =
-            new() { AxisMap = Bno055AxisMap.YZX, AxisSign = Bno055AxisSign.MirrorX | Bno055AxisSign.MirrorY };
+        public ConfigurePolledBno055 Bno055
+        {
+            get => bno055;
+            set => SetDevice(ref bno055, value);
+        }
 
         /// <summary>
         /// Gets or sets the port.
@@ -94,13 +109,18 @@ namespace OpenEphys.Onix1
             set
             {
                 port = value;
-                var offset = (uint)port << 8;
-                PortControl.DeviceAddress = (uint)port;
-                NeuropixelsV2.DeviceAddress = offset + 0;
-                Rhd2000.DeviceAddress = offset + 1;
-                Bno055.DeviceAddress = offset + 2;
-                Serdes.DeviceAddress = offset + 3;
+                UpdateDeviceAddresses();
             }
+        }
+
+        internal override void UpdateDeviceAddresses()
+        {
+            var offset = (uint)port << 8;
+            PortControl.DeviceAddress = (uint)port;
+            NeuropixelsV2.DeviceAddress = offset + 0;
+            Rhd2000.DeviceAddress = offset + 1;
+            Bno055.DeviceAddress = offset + 2;
+            Serdes.DeviceAddress = offset + 3;
         }
 
         /// <summary>

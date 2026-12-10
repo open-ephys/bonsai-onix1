@@ -40,7 +40,6 @@ namespace OpenEphys.Onix1
         public ConfigureHarpSyncInput()
             : base(typeof(HarpSyncInput))
         {
-            DeviceAddress = 12;
         }
 
         /// <summary>

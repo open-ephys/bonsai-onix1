@@ -38,7 +38,6 @@ namespace OpenEphys.Onix1
         public ConfigureMemoryMonitor()
             : base(typeof(MemoryMonitor))
         {
-            DeviceAddress = 10;
         }
 
         /// <summary>

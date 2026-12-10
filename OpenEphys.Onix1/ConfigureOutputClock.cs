@@ -30,7 +30,6 @@ namespace OpenEphys.Onix1
         public ConfigureOutputClock()
             : base(typeof(OutputClock))
         {
-            DeviceAddress = 5;
         }
 
         /// <summary>

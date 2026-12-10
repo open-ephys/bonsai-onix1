@@ -14,21 +14,29 @@ namespace OpenEphys.Onix1
     /// either from a remote source via external SYNC pin or locally via GPIO or TRIGGER register. This device
     /// can be used to synchronize stimulus application and recovery across chips. This configuration operator
     /// can be linked to a data IO operator, such as <see cref="Rhs2116TriggerData"/>, using a shared
-    /// <c>DeviceName</c>.
+    /// <c>DeviceName</c>. This device is configured only as part of a <see cref="ConfigureHeadstageRhs2116"/>,
+    /// which determines the Rhs2116 devices it triggers.
     /// </remarks>
-    [Editor("OpenEphys.Onix1.Design.Rhs2116StimulusSequenceEditor, OpenEphys.Onix1.Design", typeof(ComponentEditor))]
     public class ConfigureRhs2116Trigger : SingleDeviceFactory<ContextTask>
     {
         readonly BehaviorSubject<Rhs2116StimulusSequencePair> stimulusSequence = new(new Rhs2116StimulusSequencePair());
         readonly BehaviorSubject<bool> triggerArmed = new(true);
 
+        // NB: Internal, so that Bonsai does not offer in the toolbox. The trigger has no meaning outside the
+        // headstage it belongs to.
+
         /// <summary>
         /// Initializes a new instance of the <see cref="ConfigureRhs2116Trigger"/> class.
         /// </summary>
-        public ConfigureRhs2116Trigger()
+        internal ConfigureRhs2116Trigger()
             : base(typeof(Rhs2116Trigger))
         {
         }
+
+        // NB: The addresses of the two Rhs2116 chips that this device triggers, set by the headstage it belongs to
+        internal uint? Rhs2116AAddress { get; set; }
+
+        internal uint? Rhs2116BAddress { get; set; }
 
         /// <summary>
         /// Gets or sets the device enable state.
@@ -102,13 +110,20 @@ namespace OpenEphys.Onix1
             var triggerSource = TriggerSource;
             var deviceName = DeviceName;
             var deviceAddress = DeviceAddress;
+            var rhs2116AAddress = Rhs2116AAddress;
+            var rhs2116BAddress = Rhs2116BAddress;
+
+            if (!rhs2116AAddress.HasValue || !rhs2116BAddress.HasValue)
+            {
+                throw new InvalidOperationException(
+                    $"An {nameof(ConfigureRhs2116Trigger)} must belong to a {nameof(ConfigureHeadstageRhs2116)}, " +
+                    "which determines the Rhs2116 devices it triggers.");
+            }
 
             return source.ConfigureAndLatchDevice((context, observer) =>
             {
-                var rhs2116AAddress = HeadstageRhs2116.GetRhs2116ADeviceAddress(GenericHelper.GetHubAddressFromDeviceAddress(deviceAddress));
-                var rhs2116A = context.GetDeviceContext(rhs2116AAddress, typeof(Rhs2116));
-                var rhs2116BAddress = HeadstageRhs2116.GetRhs2116BDeviceAddress(GenericHelper.GetHubAddressFromDeviceAddress(deviceAddress));
-                var rhs2116B = context.GetDeviceContext(rhs2116BAddress, typeof(Rhs2116));
+                var rhs2116A = context.GetDeviceContext(rhs2116AAddress.Value, typeof(Rhs2116));
+                var rhs2116B = context.GetDeviceContext(rhs2116BAddress.Value, typeof(Rhs2116));
 
                 var device = context.GetDeviceContext(deviceAddress, DeviceType);
                 device.WriteRegister(Rhs2116Trigger.ENABLE, enable ? 1u : 0u);

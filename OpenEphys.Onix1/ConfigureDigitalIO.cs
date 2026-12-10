@@ -30,7 +30,6 @@ namespace OpenEphys.Onix1
         public ConfigureDigitalIO()
             : base(typeof(DigitalIO))
         {
-            DeviceAddress = 7;
         }
 
         /// <summary>
