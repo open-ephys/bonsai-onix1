@@ -126,9 +126,6 @@ namespace OpenEphys.Onix1
         /// its may be required to manually specify the port voltage.
         /// </para>
         /// <para>
-        /// Warning: this device requires 5.5V to 6.0V, measured at the headstage, for proper operation.
-        /// Supplying higher voltages may result in damage.
-        /// <para>
         /// Warning: this device requires 5.0 V to 5.5 V, measured at the headstage, for proper operation.
         /// Supplying more than 5.5V at the headstage may damage it.
         /// </para>
