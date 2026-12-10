@@ -68,7 +68,7 @@ namespace OpenEphys.Onix1
         /// Gets or sets the amplifier gain for the spike-band.
         /// </summary>
         /// <remarks>
-        /// The spike-band is from 0.3 to 10 kHz if <see cref="SpikeFilter"/> is set to false, while the
+        /// The spike-band is from 0.3 Hz to 10 kHz if <see cref="SpikeFilter"/> is set to false, while the
         /// spike-band is from 300 Hz to 10 kHz if <see cref="SpikeFilter"/> is set to true.
         /// </remarks>
         [Category(DeviceFactoryStrings.ConfigurationCategory)]

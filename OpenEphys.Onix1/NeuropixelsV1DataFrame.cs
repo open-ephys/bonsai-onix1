@@ -39,14 +39,15 @@ namespace OpenEphys.Onix1
         /// Gets spike-band electrophysiology data array.
         /// </summary>
         /// <remarks>
-        /// Spike-band (0.3-10 kHz) samples are organized in 384xN matrix with rows representing
-        /// channel number and N columns representing samples acquired at 30 kHz. Each column is a 384-channel
+        /// Spike-band samples (0.3 Hz to 10 kHz, or 300 Hz to 10 kHz when <see
+        /// cref="NeuropixelsV1ProbeConfiguration.SpikeFilter"/> is true) are organized in 384xN matrix with rows
+        /// representing channel number and N columns representing samples acquired at 30 kHz. Each column is a 384-channel
         /// vector of ADC samples whose acquisition time is indicated by the corresponding elements in <see
         /// cref="DataFrame.Clock"/> and <see cref="DataFrame.HubClock"/>. Each ADC sample is a 10-bit, offset
         /// binary value represented as a <see cref="ushort"/>. The following equation can be used to convert
         /// a sample to microvolts:
-        /// <code> 
-        /// Electrode Voltage (µV) = (1,171.875 / SpikeAmplifierGain) × (ADC Sample – 512) 
+        /// <code>
+        /// Electrode Voltage (µV) = (1,171.875 / SpikeAmplifierGain) × (ADC Sample – 512)
         /// </code>
         /// where <c>SpikeAmplifierGain</c> is a value from <see cref="NeuropixelsV1Gain"/>.
         /// </remarks>
@@ -63,7 +64,7 @@ namespace OpenEphys.Onix1
         /// cref="DataFrame.Clock"/> and <see cref="DataFrame.HubClock"/>. Each ADC sample is a 10-bit, offset
         /// binary value represented as a <see cref="ushort"/>. The following equation can be used to convert
         /// a sample to microvolts:
-        /// <code> 
+        /// <code>
         /// Electrode Voltage (µV) = (1,171.875 / LfpAmplifierGain) × (ADC Sample – 512)
         /// </code>
         /// where <c>LfpAmplifierGain</c> is a value from <see cref="NeuropixelsV1Gain"/>.
